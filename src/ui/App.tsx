@@ -6,6 +6,7 @@ import { useAppState, useStore } from './context';
 import type { Tab } from './context';
 import { BrandMark, IconGroup, IconList, IconMap, IconNow, IconRoute } from './components/Icons';
 import { ReportDialog } from './components/ReportDialog';
+import { ShareOffer, useShareLink } from './components/ShareOffer';
 import { AboutScreen } from './screens/AboutScreen';
 import { ListScreen } from './screens/ListScreen';
 import { NowScreen } from './screens/NowScreen';
@@ -61,6 +62,26 @@ function Alerts() {
   );
 }
 
+/**
+ * Reminders the visitor opted into (Groupe → Rappels): vibration, and a system notification
+ * when the app is in the background. Only while the app is open: there is no push server.
+ */
+function useReminders(enabled: boolean) {
+  const { alerts } = useAppState();
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    for (const a of alerts) {
+      if (!a.remind || seen.current.has(a.id)) continue;
+      seen.current.add(a.id);
+      if (!enabled) continue;
+      if (typeof navigator.vibrate === 'function') navigator.vibrate([250, 120, 250]);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState === 'hidden' && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.ready.then((reg) => reg.showNotification('ParcPilote', { body: a.text, tag: a.id, icon: './icon-192.png', lang: 'fr' })).catch(() => undefined);
+      }
+    }
+  }, [alerts, enabled]);
+}
+
 function useGps(enabled: boolean) {
   const store = useStore();
   useEffect(() => {
@@ -100,6 +121,8 @@ export function App() {
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
   useGps(state.persisted.settings.useGps);
+  useReminders(state.persisted.settings.reminders);
+  useShareLink();
 
   const onboarding = state.persisted.profile === null;
   const viewLabel = tab === 'about' ? 'Aide et avis' : onboarding ? 'Votre groupe' : (TABS.find((t) => t.id === tab)?.label ?? '');
@@ -157,6 +180,7 @@ export function App() {
           </p>
         )}
         {!onboarding && <Alerts />}
+        <ShareOffer />
         {tab === 'about' ? (
           <AboutScreen go={setTab} onboarding={onboarding} />
         ) : onboarding ? (

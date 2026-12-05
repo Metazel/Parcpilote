@@ -60,6 +60,16 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(caches.match(req).then((r) => r || fetch(req)));
 });
+// Reminder tapped: back to the app (opened or not).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => 'focus' in c);
+      return open ? open.focus() : self.clients.openWindow('./');
+    }),
+  );
+});
 `;
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
     },

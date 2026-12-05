@@ -177,6 +177,10 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
           <li>Aucun compte et aucune collecte : vos réglages, listes et journées restent dans ce téléphone.</li>
           <li>La position, si vous l’activez, est utilisée sur le téléphone seulement, jamais envoyée.</li>
           <li>
+            Partager le plan ou la liste passe par les applications de votre téléphone : vous choisissez à qui. Le lien ne contient que le parc et les attractions choisies, jamais de nom ni
+            de position.
+          </li>
+          <li>
             Pour les attentes, le téléphone interroge ThemeParks.wiki. Les plans des parcs viennent du site ParcPilote lui-même (copie mensuelle d’OpenStreetMap), et d’OpenStreetMap
             seulement en secours. Ces services voient l’adresse internet du téléphone comme pour toute page web ; aucune autre donnée ne leur est transmise.
           </li>

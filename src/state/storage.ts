@@ -102,6 +102,8 @@ export interface Settings {
   readonly source: 'auto' | 'demo';
   readonly demoClock: DemoClock | null;
   readonly useGps: boolean;
+  /** Vibration and system notification for reminders (app open), opted in by the visitor. */
+  readonly reminders: boolean;
 }
 
 export interface PersistedState {
@@ -146,7 +148,7 @@ export function defaultState(now: number): PersistedState {
     repeats: {},
     corrections: {},
     day: emptyDay(now),
-    settings: { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false },
+    settings: { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false },
     lastLive: null,
     saved: {},
     custom: [],
@@ -448,7 +450,7 @@ function parseCorrections(v: unknown): Record<string, WaitCorrection> {
 }
 
 function parseSettings(v: unknown): Settings {
-  const d: Settings = { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false };
+  const d: Settings = { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false };
   if (!isRecord(v)) return d;
   let demoClock: DemoClock | null = null;
   if (isRecord(v.demoClock)) {
@@ -462,6 +464,7 @@ function parseSettings(v: unknown): Settings {
     source: oneOf(v.source, ['auto', 'demo'] as const) ?? 'auto',
     demoClock,
     useGps: bool(v.useGps) ?? false,
+    reminders: bool(v.reminders) ?? false,
   };
 }
 

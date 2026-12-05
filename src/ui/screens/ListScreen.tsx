@@ -8,6 +8,8 @@ import { useAppState, useStore } from '../context';
 import { ExternalLink } from '../components/ExternalLink';
 import { MealPicker } from '../components/MealPicker';
 import { ProgrammeImport } from '../components/ProgrammeImport';
+import { ShareButton } from '../components/ShareButton';
+import { listLink, listText } from '../sharePlan';
 import { liveLabel, parkClass, whereLabel, waitBand } from '../format';
 
 type ParkFilter = 'all' | ParkId;
@@ -288,6 +290,17 @@ export function ListScreen() {
           : `${persisted.wishes.length} ${persisted.wishes.length > 1 ? 'attractions choisies' : 'attraction choisie'}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}{' '}
         <ExternalLink href={resort.def.site}>Site officiel de {resort.def.name}</ExternalLink>
       </p>
+      {persisted.wishes.length > 0 && (
+        <ShareButton
+          id="share-list"
+          label="Partager ma liste"
+          title="Ma liste ParcPilote"
+          text={() => {
+            const names = (p: Priority) => persisted.wishes.filter(([id, w]) => w === p && catalog.has(id)).map(([id]) => catalog.get(id)!.name);
+            return listText(`Ma liste pour ${resort.def.name}`, names('must'), names('nice'), listLink(persisted, location.href) ?? location.href);
+          }}
+        />
+      )}
       {data.mode === 'manual' && <ProgrammeImport />}
       {(['lunch', 'dinner'] as const).some((m) => persisted.profile?.[m].enabled && persisted.profile[m].mode !== 'free') && (
         <section class="land-group meals" aria-labelledby="meals-title">
