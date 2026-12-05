@@ -20,6 +20,13 @@ export const OSM_CACHE_KEY = `${OSM_CACHE_PREFIX}dlp`;
 /** Largest area accepted (degrees), against tampered caches. */
 const MAX_SPAN_DEG = 0.1;
 export const OSM_MAX_AGE_MS = 30 * 24 * 3_600_000;
+/**
+ * Copies served by the site itself, refreshed each month by a GitHub workflow: older than this,
+ * a copy is ignored (the workflow has stopped) and Overpass is asked instead.
+ */
+export const OSM_SITE_MAX_AGE_MS = 120 * 24 * 3_600_000;
+/** Data licence, written into every copy served by the site. */
+export const OSM_ATTRIBUTION = '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)';
 
 const MAX_ELEMENTS = 150_000;
 const MAX_NODES = 80_000;
@@ -250,8 +257,8 @@ export function keepMainComponent(data: CompactOsm): CompactOsm {
   return { ...data, lat, lon, edges };
 }
 
-/** Validates a cached compact form (untrusted: it comes back from localStorage). */
-export function parseCompactOsm(v: unknown, now: number): CompactOsm | null {
+/** Validates a cached compact form (untrusted: it comes back from localStorage or the network). */
+export function parseCompactOsm(v: unknown, now: number, maxAgeMs: number = OSM_MAX_AGE_MS): CompactOsm | null {
   if (!isRecord(v) || v.v !== 3) return null;
   const bb = arr(v.bbox, 4);
   const area = bb && bb.length === 4 ? (bb.map((x, i) => num(x, i % 2 === 0 ? -90 : -180, i % 2 === 0 ? 90 : 180)) as Array<number | null>) : null;
@@ -260,7 +267,7 @@ export function parseCompactOsm(v: unknown, now: number): CompactOsm | null {
   if (!(n0! > s0! && e0! > w0! && n0! - s0! <= MAX_SPAN_DEG && e0! - w0! <= MAX_SPAN_DEG)) return null;
   const bbox: Bbox = [s0!, w0!, n0!, e0!];
   const fetchedAt = int(v.fetchedAt, Date.UTC(2020, 0, 1), now + 60_000);
-  if (fetchedAt === null || now - fetchedAt > OSM_MAX_AGE_MS) return null;
+  if (fetchedAt === null || now - fetchedAt > maxAgeMs) return null;
   const lat = arr(v.lat, MAX_NODES);
   const lon = arr(v.lon, MAX_NODES);
   const edges = arr(v.edges, MAX_NODES * 12);
@@ -307,6 +314,30 @@ export async function fetchOsm(fetchFn: FetchFn, now: number, area: Bbox = RESOR
     const res = await fetchFn(`${OVERPASS_URL}?data=${encodeURIComponent(overpassQuery(area, sights))}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return buildCompactOsm(await res.json(), now, area);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Path of the copy served by the site for a destination (relative to the app). */
+export function siteOsmPath(destId: string): string {
+  return `osm/${destId}.json`;
+}
+
+/**
+ * The copy served by the site (same origin, no third party), or null when absent, too old or
+ * invalid. It is validated exactly like any other source.
+ */
+export async function fetchSiteOsm(fetchFn: FetchFn, destId: string, now: number): Promise<CompactOsm | null> {
+  if (!/^[a-z0-9-]{2,32}$/.test(destId)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetchFn(`${import.meta.env.BASE_URL}${siteOsmPath(destId)}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    return parseCompactOsm(await res.json(), now, OSM_SITE_MAX_AGE_MS);
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }

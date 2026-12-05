@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.10.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.11.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -79,7 +79,7 @@ e2e/        recette navigateur (Playwright)
 - **100 % client** : aucun serveur, aucun compte.
 - **Données officielles en direct** via [ThemeParks.wiki](https://themeparks.wiki/), qui relaie le flux de Disneyland Paris : temps d'attente standard et Single Rider, statuts (ouverte, fermée, en panne, en rénovation), créneaux et prix Premier Access, horaires du parc et Heures de Magie en Plus, séances de spectacles, restaurants. Si l'API est injoignable, l'app utilise les dernières données du jour (jusqu'à 90 min) puis la démo (Disneyland Paris) ou le mode estimé (autres parcs).
 - **Pas d'appel direct aux points d'accès privés de l'application Disneyland Paris** : ils ne sont pas documentés, exigent des identifiants extraits de l'application et leur extraction automatisée est contraire aux conditions d'utilisation (et au droit des bases de données). Ils changent sans préavis, ce qui casserait l'app en plein parc. ThemeParks.wiki fournit les mêmes données par une API publique stable. DLPwait n'expose qu'un client Python sans API web documentée : non retenu.
-- **OpenStreetMap** : allées piétonnes, toilettes, restauration et points d'eau, téléchargés une fois par parc via Overpass (zone fixe autour du parc, jamais votre position ; la zone est gardée avec les données et revérifiée) puis gardés 30 jours sur l'appareil. Plus court chemin (Dijkstra) sur les allées ; les routes de service privées (coulisses) sont exclues. Sans ces données, repli sur l'estimation à vol d'oiseau, signalé à l'écran.
+- **OpenStreetMap** : allées piétonnes, toilettes, restauration et points d'eau, lus une fois par parc puis gardés sur l'appareil. Source : la **copie mensuelle servie par le site** (`static/osm/<parc>.json`, workflow « Données OpenStreetMap », licence ODbL rappelée dans chaque fichier et dans `static/osm/LISEZMOI.md`), à défaut Overpass (zone fixe autour du parc, jamais votre position). Une copie de moins de 30 jours sur l'appareil évite tout téléchargement ; une copie plus ancienne (jusqu'à 120 jours) reste préférée à Overpass si le site ne répond pas. Plus court chemin (Dijkstra) sur les allées ; les routes de service privées (coulisses) sont exclues. Sans ces données, repli sur l'estimation à vol d'oiseau, signalé à l'écran.
 - **Planificateur** : problème de tournée avec fenêtres de temps et temps dépendants de l'heure. Construction gloutonne pondérée par la priorité (avec bonus d'urgence pour les files qui vont s'allonger), puis recherche locale (insertion, suppression, déplacement, échange), évaluée par simulation complète de la journée. Hystérésis : la prochaine étape ne change que si le gain dépasse 10 min.
 - **Prévision v0.1** : temps affiché × courbe horaire générique, pondérée par l'horizon, corrigée par vos propres signalements.
 - **Marche** : distance sur les allées OpenStreetMap (sinon vol d'oiseau × 1,35), vitesse selon le rythme, ×1,2 avec poussette, +10 min pour changer de parc.
@@ -94,7 +94,8 @@ e2e/        recette navigateur (Playwright)
 - Texte de programme collé : 5 000 caractères au plus, caractères de contrôle et de direction retirés, libellés réduits à du texte simple (80 caractères), heures et attentes bornées, chaque valeur revérifiée par le store avant enregistrement.
 - Requêtes anonymes : sans cookies, sans référent, sans cache HTTP.
 - Géolocalisation optionnelle, traitée uniquement sur l'appareil ; signalements locaux. Le serveur de tuiles voit la zone de carte affichée (inhérent à toute carte en ligne), jamais la position GPS.
-- Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache.
+- Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
+- Workflow « Données OpenStreetMap » (le 3 du mois) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
 - Hébergement recommandé : HTTPS statique, avec en en-têtes HTTP la même CSP plus `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` et `Referrer-Policy: no-referrer`.
 
 ## Mise en ligne
@@ -105,9 +106,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 162 tests unitaires, `npm audit` |
+| `verify` | types, lint, 174 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 54 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 55 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -135,9 +136,13 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 - **Aide et avis** : mode d'emploi, avis des testeurs sans serveur ni formulaire tiers, et **« Effacer toutes mes données »** (droit à l'effacement) avec confirmation.
 - **Confidentialité** : aucun compte ni collecte ; la page « Aide et avis » dit quels services le téléphone interroge et ce qu'ils voient.
 
+## Plans servis par le site (0.11.0)
+
+Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s constatés le 05/12/2026). Les données OpenStreetMap de chaque parc sont donc téléchargées une fois par mois par GitHub, contrôlées (structure, taille, attribution, réponse partielle refusée si elle perd plus de la moitié des allées) puis publiées avec le site. Le téléphone les lit sur le site lui-même : plus rapide, sans service tiers pendant la visite, et Overpass ne sert plus qu'en secours. Un parc dont le téléchargement échoue garde sa copie du mois précédent.
+
 ## Limites connues
 
-- **OpenStreetMap (Overpass) saturé** : le serveur public répond parfois « at capacity » ou met plus de 40 s (constaté le 05/12/2026). Sans lui, pas d'allées (marches estimées à vol d'oiseau), pas de toilettes ni de points d'eau, pas de noms français au Futuroscope. Depuis la 0.10.1, l'application patiente 60 s et réessaie après 30 s, 2 min, puis toutes les 5 min.
+- **Plans OpenStreetMap** : lus sur le site (copie mensuelle). Si la copie manque ou a plus de 120 jours, l'application revient à Overpass, souvent saturé : elle patiente 60 s et réessaie après 30 s, 2 min, puis toutes les 5 min. Sans plan, les marches sont estimées à vol d'oiseau, sans toilettes ni points d'eau. La version « fichier unique » n'a pas de copie du site.
 
 - Hors Disneyland Paris, tailles minimales et durées ne sont pas publiées par les flux : le filtrage par taille ne s'applique pas, la durée d'une attraction est estimée à 5 min. Les aires de pique-nique viennent d'OpenStreetMap ; celles à plus de 250 m des attractions sont supposées hors du parc (retour compté). Vérifiez le règlement du parc.
 - Puy du Fou et Parc Spirou : aucune source publique de temps d'attente ni de programme, et pas d'autorisation de reprise du programme du Puy du Fou ; l'import repose sur le texte que le visiteur copie lui-même. Tout ce qui est estimé est indiqué comme tel.
