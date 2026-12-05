@@ -2,6 +2,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import pkg from './package.json';
 
 /**
  * Two build targets:
@@ -79,6 +80,9 @@ function pwaHtml(isSingle: boolean): Plugin {
   };
 }
 
+/** Version shown in « À propos » and in feedback reports. */
+const VERSION = String(pkg.version);
+
 export default defineConfig(({ mode }) => {
   const isSingle = mode === 'single';
   return {
@@ -88,6 +92,7 @@ export default defineConfig(({ mode }) => {
     plugins: [preact(), pwaHtml(isSingle), ...(isSingle ? [viteSingleFile()] : [serviceWorker()])],
     define: {
       __PWA__: JSON.stringify(!isSingle),
+      __APP_VERSION__: JSON.stringify(VERSION),
     },
     // Static files copied as-is into the PWA build (kept out of "public/", a name some hosts reserve for their output).
     publicDir: isSingle ? false : 'static',

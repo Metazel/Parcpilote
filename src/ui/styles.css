@@ -2126,3 +2126,35 @@ textarea {
 .kids-filter {
   margin-top: 8px;
 }
+
+/* 0.10.0 : aide, avis des testeurs */
+.topbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.help-link {
+  min-height: 44px;
+}
+
+.about .panel {
+  margin-top: 16px;
+}
+
+.about .plain,
+.feedback-tech {
+  margin: 8px 0 12px;
+  padding-left: 1.2em;
+}
+
+.about .plain li,
+.feedback-tech li,
+.steps-help li {
+  margin-bottom: 6px;
+}
+
+.feedback-tech {
+  overflow-wrap: anywhere;
+}

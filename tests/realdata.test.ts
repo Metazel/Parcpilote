@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { destination } from '../src/data/destinations';
-import { type FetchFn, loadLive, parseDestinations, placeFromSights, scheduleOutlook } from '../src/data/themeparks';
+import { buildCompactOsm } from '../src/data/osm';
+import { type FetchFn, loadLive, nameFromSights, parseDestinations, placeFromSights, scheduleOutlook } from '../src/data/themeparks';
 import type { CompactSight } from '../src/domain/walkGraph';
 import type { ParkInfo, Place } from '../src/domain/types';
 import { liveNotice } from '../src/state/store';
@@ -184,5 +185,61 @@ describe('real feed: Nigloland in the app', () => {
     await store.refresh();
     expect(store.getState().catalog.get('api-r1')).toMatchObject({ lat: 48.2635, lon: 4.615 });
     expect(overpassCalls).toBe(2);
+  });
+});
+
+describe('real feed: Futuroscope (05/12/2026)', () => {
+  const FUTURO = destination('futuroscope');
+  const at0 = { lat: 46.6681, lon: 0.3692 };
+  const routes: Record<string, unknown> = {
+    '/destinations': { destinations: [{ slug: 'futuroscopedestination', name: 'Futuroscope', parks: [{ id: 'fut', name: 'Futuroscope' }] }] },
+    '/entity/fut/children': {
+      children: [
+        { id: 'aces', name: 'Aces in the Sky', entityType: 'ATTRACTION', location: { latitude: at0.lat, longitude: at0.lon } },
+        { id: 'flash', name: 'Flash', entityType: 'ATTRACTION', location: { latitude: 46.6659, longitude: 0.3647 } },
+        { id: 'mars', name: 'Destination Mars', entityType: 'ATTRACTION', location: { latitude: 46.6716, longitude: 0.3702 } },
+      ],
+    },
+    '/entity/fut/live': {
+      liveData: [
+        { id: 'aces', name: 'Aces in the Sky', entityType: 'ATTRACTION', status: 'OPERATING', queue: { STANDBY: { waitTime: 20 } } },
+        { id: 'flash', name: 'Flash', entityType: 'ATTRACTION', status: 'OPERATING', queue: { STANDBY: { waitTime: 5 } } },
+        { id: 'mars', name: 'Destination Mars', entityType: 'ATTRACTION', status: 'OPERATING', queue: { STANDBY: { waitTime: 30 } } },
+      ],
+    },
+    '/entity/fut/schedule': { schedule: [] },
+  };
+
+  it('leaves out the Aquascope water park, listed with the rides', async () => {
+    const bundle = await loadLive(routeFetch(routes), FUTURO, new Map(), at(11));
+    expect([...bundle.catalog.keys()].sort()).toEqual(['api-aces', 'api-mars']);
+    expect(bundle.snapshot.attractions['api-flash']).toBeUndefined();
+  });
+
+  it('takes the French name of the ride mapped at the same spot, and only there', async () => {
+    const bundle = await loadLive(routeFetch(routes), FUTURO, new Map(), at(11));
+    const sights: CompactSight[] = [
+      ['Les As du ciel', at0.lat + 0.00004, at0.lon, 'ride'], // ≈ 4 m
+      ['Théâtre', at0.lat, at0.lon + 0.00003, 'show'], // a show never names a ride
+      ['Objectif Mars', 46.6719, 0.3702, 'ride'], // ≈ 33 m: too far to be sure
+    ];
+    const named = nameFromSights(bundle.catalog, sights)!;
+    expect(named.get('api-aces')?.name).toBe('Les As du ciel');
+    expect(named.get('api-mars')?.name).toBe('Destination Mars');
+    expect(nameFromSights(named, sights)).toBeNull();
+  });
+
+  it('drops water slides from the map sights', () => {
+    const osm = buildCompactOsm(
+      {
+        elements: [
+          { type: 'node', id: 1, lat: 46.6659, lon: 0.3653, tags: { attraction: 'water_slide', name: 'Matrix' } },
+          { type: 'node', id: 2, lat: 46.6681, lon: 0.3692, tags: { attraction: 'roller_coaster', name: 'Les As du ciel' } },
+        ],
+      },
+      at(11),
+      [46.66, 0.36, 46.68, 0.38],
+    );
+    expect(osm.sights.map(([name]) => name)).toEqual(['Les As du ciel']);
   });
 });

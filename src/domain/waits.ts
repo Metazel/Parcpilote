@@ -78,3 +78,8 @@ export function crowdLevel(snapshot: LiveSnapshot): CrowdLevel {
 
 /** Minimum gain (minutes) for Single Rider to be worth splitting up. */
 export const SINGLE_RIDER_MIN_GAIN = 15;
+
+/** Typical posted wait at a time of day for a ride whose busiest wait is `peakMin` (5-minute steps). */
+export function typicalWait(peakMin: number, minutesOfDay: number): number {
+  return Math.max(5, Math.round((peakMin * crowdFactor(minutesOfDay)) / 5) * 5);
+}

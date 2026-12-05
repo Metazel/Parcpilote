@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.9.0.
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.10.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -21,6 +21,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
 | Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
 | Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
+| Je teste et je donne mon avis | **« Aide et avis »** (en haut de l'écran) : mode d'emploi en quatre étapes, essai sans visite (démo Disneyland Paris), message d'avis avec informations techniques facultatives et affichées, envoyé par le testeur lui-même (partage du téléphone ou copier-coller). |
 | Pas de réseau dans le parc | **« Préparer le hors-ligne »** : liste du parc, allées et services gardés sur le téléphone (le fond de carte, lui, demande le réseau). |
 
 ### Toutes les fonctions
@@ -104,9 +105,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 155 tests unitaires, `npm audit` |
+| `verify` | types, lint, 161 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 53 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 54 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -127,6 +128,13 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 - **Horaires non publiés** (Parc Astérix, Mirabilandia, Walibi Holland au 09/11) : un bandeau indique que les horaires habituels sont supposés et renvoie au site officiel.
 - **Overpass surchargé** (erreur 502 constatée) : un téléchargement OpenStreetMap échoué est retenté au rafraîchissement suivant au lieu d'être abandonné pour la session.
 
+## Version de test (0.10.0)
+
+- **Futuroscope** : l'Aquascope (parc aquatique, billet séparé) est écarté du flux ; les attractions prennent le nom français OpenStreetMap quand elles y sont cartographiées au même endroit (12 m au plus), sinon elles gardent le nom du flux, souvent en anglais.
+- **Mode estimé** (Puy du Fou, Parc Spirou, flux en panne) : attentes selon une journée type (calmes à l'ouverture, au plus haut l'après-midi) au lieu de 15 min fixes.
+- **Aide et avis** : mode d'emploi, avis des testeurs sans serveur ni formulaire tiers, et **« Effacer toutes mes données »** (droit à l'effacement) avec confirmation.
+- **Confidentialité** : aucun compte ni collecte ; la page « Aide et avis » dit quels services le téléphone interroge et ce qu'ils voient.
+
 ## Limites connues
 
 - Hors Disneyland Paris, tailles minimales et durées ne sont pas publiées par les flux : le filtrage par taille ne s'applique pas, la durée d'une attraction est estimée à 5 min. Les aires de pique-nique viennent d'OpenStreetMap ; celles à plus de 250 m des attractions sont supposées hors du parc (retour compté). Vérifiez le règlement du parc.
@@ -139,7 +147,6 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 - Carte Facilité : règles reprises du fonctionnement constaté (heure de retour = attente du moment, une inscription à la fois, 5 personnes au plus). L'inscription se fait à l'attraction ; l'attente résiduelle à l'entrée Premier Access est estimée à 5 min. Le créneau est supposé valable jusqu'à la fermeture.
 - Groupe scindé : les enfants sont supposés accompagner le titulaire de la carte ; les tailles minimales s'appliquent à tout le groupe.
 - Plan prévisionnel : attentes typiques selon l'heure (et l'intensité de l'attraction quand la liste la connaît, à Disneyland Paris), pas une prévision de fréquentation du jour ; séances de spectacles inconnues avant le jour même, sauf pour Disneyland Paris (journée type de la démo).
-- Futuroscope : le flux donne des noms en anglais et mêle les bassins de l'Aquascope aux attractions du parc ; à filtrer à la main dans Ma liste.
 - Pas de notifications en arrière-plan (exigent un serveur push), pas de partage communautaire des signalements : prévus en phase 2 avec la collecte d'historique.
 
 Application indépendante, non affiliée aux parcs proposés.

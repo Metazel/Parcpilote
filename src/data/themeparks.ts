@@ -235,6 +235,27 @@ export function parseOpenings(json: unknown, now: number): Map<string, ParkHours
   return out;
 }
 
+/** Distance under which a mapped ride is taken to be the feed's ride (same building or station). */
+export const SAME_SPOT_M = 12;
+
+/** Feed rides renamed after the OpenStreetMap ride mapped at the same spot (local names). */
+export function nameFromSights(catalog: ReadonlyMap<string, Place>, sights: readonly CompactSight[]): Map<string, Place> | null {
+  let out: Map<string, Place> | null = null;
+  for (const place of catalog.values()) {
+    if (!place.id.startsWith('api-')) continue;
+    let best: { name: string; d: number } | null = null;
+    for (const [name, lat, lon, kind] of sights) {
+      if (kind !== place.kind) continue;
+      const d = haversineM(place, { lat, lon });
+      if (d <= SAME_SPOT_M && (!best || d < best.d)) best = { name, d };
+    }
+    if (!best || best.name === place.name) continue;
+    out ??= new Map(catalog);
+    out.set(place.id, { ...place, name: best.name });
+  }
+  return out;
+}
+
 /** Places of a live park that the feed left at the entrance, moved to their OpenStreetMap position (same name). */
 export function placeFromSights(catalog: ReadonlyMap<string, Place>, sights: readonly CompactSight[], parks: readonly ParkInfo[]): Map<string, Place> | null {
   if (sights.length === 0) return null;
@@ -440,7 +461,8 @@ export async function loadLive(fetchFn: FetchFn, def: DestinationDef, seed: Read
       return { park, children: parseChildren(children), live: parseLive(live), hours, outlook, closed: !hours && outlook.known, openings: parseOpenings(schedule, now) };
     }),
   );
-  const entities = perPark.flatMap((p) => p.children.map((entity) => ({ park: p.park, entity })));
+  const excluded = (e: ApiEntity) => e.lat !== null && e.lon !== null && def.excludeAreas.some((a) => haversineM(a, { lat: e.lat!, lon: e.lon! }) <= a.radiusM);
+  const entities = perPark.flatMap((p) => p.children.filter((e) => !excluded(e)).map((entity) => ({ park: p.park, entity })));
   const gates = parkGates(def, entities);
   // Feeds without any position (Nigloland): the curated park centre stands in for the entrance.
   for (const p of parks) if (!gates.has(p.park) && def.center) gates.set(p.park, def.center);
