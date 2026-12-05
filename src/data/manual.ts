@@ -1,4 +1,5 @@
-import { parkDateKey, parkWallTime } from '../domain/time';
+import { parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
+import { typicalWait } from '../domain/waits';
 import type { Attraction, LiveAttraction, LiveSnapshot, ParkHours, ParkInfo, Place, Show } from '../domain/types';
 import type { CompactSight } from '../domain/walkGraph';
 import type { CatalogCache, CustomPlace, DayProgress } from '../state/storage';
@@ -13,8 +14,13 @@ import { usualHours } from './themeparks';
  * sessions and the day's hours are entered by the visitor.
  */
 
-/** Estimated standby when nothing better is known (minutes). */
-export const MANUAL_WAIT_MIN = 15;
+/** Busiest typical wait of a ride whose popularity is unknown (minutes). */
+export const UNGRADED_PEAK_WAIT = 25;
+
+/** Estimated standby when nothing better is known: a typical day's curve (quiet at opening, busy mid-afternoon). */
+export function estimatedWait(now: number): number {
+  return typicalWait(UNGRADED_PEAK_WAIT, parkMinutesOfDay(now));
+}
 const SHOW_DURATION_MIN = 30;
 const RIDE_DURATION_MIN = 5;
 const SHOW_ARRIVE_BEFORE = { low: 15, mid: 25, high: 35 } as const;
@@ -85,7 +91,7 @@ export function manualSnapshot(
     }
     const h = hours[p.park] ?? Object.values(hours)[0];
     const open = h !== undefined && now < h.close;
-    attractions[p.id] = open ? { status: 'OPERATING', standby: day.manualWaits[p.id] ?? MANUAL_WAIT_MIN, singleRider: null, pa: null } : { status: 'CLOSED', standby: null, singleRider: null, pa: null };
+    attractions[p.id] = open ? { status: 'OPERATING', standby: day.manualWaits[p.id] ?? estimatedWait(now), singleRider: null, pa: null } : { status: 'CLOSED', standby: null, singleRider: null, pa: null };
   }
   return { source: 'manual', fetchedAt: now, parks, attractions, showtimes, hours };
 }

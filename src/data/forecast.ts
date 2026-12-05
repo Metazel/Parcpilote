@@ -1,7 +1,8 @@
 import { MINUTE, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { LiveAttraction, LiveSnapshot, ParkHours, ParkId, ParkInfo, Place } from '../domain/types';
-import { crowdFactor } from '../domain/waits';
+import { typicalWait } from '../domain/waits';
 import { demoSnapshot } from './demo';
+import { UNGRADED_PEAK_WAIT } from './manual';
 import type { DestinationDef } from './destinations';
 import { usualHours } from './themeparks';
 
@@ -12,8 +13,6 @@ import { usualHours } from './themeparks';
 
 /** Typical wait at the busiest time of day, by ride intensity (minutes). */
 export const TYPICAL_PEAK_WAIT: Readonly<Record<1 | 2 | 3, number>> = { 1: 15, 2: 30, 3: 45 };
-/** Same, when the park's list does not grade its rides (feeds and maps say nothing of intensity). */
-export const UNGRADED_PEAK_WAIT = 25;
 
 /** Noon (UTC) of a park date: same date in Paris time, a safe reference for wall times. */
 export function dateRef(dateKey: string): number {
@@ -48,13 +47,13 @@ export function forecastSnapshot(def: DestinationDef, catalog: ReadonlyMap<strin
     return { ...demo, fetchedAt: start, hours: published ? hours : demo.hours };
   }
 
-  const factor = crowdFactor(parkMinutesOfDay(start));
+  const minute = parkMinutesOfDay(start);
   const graded = isGraded(catalog);
   const attractions: Record<string, LiveAttraction> = {};
   for (const p of catalog.values()) {
     if (p.kind !== 'ride' || !hours[p.park]) continue;
     const peak = graded ? TYPICAL_PEAK_WAIT[p.intensity] : UNGRADED_PEAK_WAIT;
-    const standby = Math.max(5, Math.round((peak * factor) / 5) * 5);
+    const standby = typicalWait(peak, minute);
     attractions[p.id] = { status: 'OPERATING', standby, singleRider: null, pa: null };
   }
   // Sessions are only known on the day itself.

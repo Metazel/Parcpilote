@@ -6,6 +6,7 @@ import { useAppState, useStore } from './context';
 import type { Tab } from './context';
 import { BrandMark, IconGroup, IconList, IconMap, IconNow, IconRoute } from './components/Icons';
 import { ReportDialog } from './components/ReportDialog';
+import { AboutScreen } from './screens/AboutScreen';
 import { ListScreen } from './screens/ListScreen';
 import { NowScreen } from './screens/NowScreen';
 import { PlanScreen } from './screens/PlanScreen';
@@ -101,7 +102,7 @@ export function App() {
   useGps(state.persisted.settings.useGps);
 
   const onboarding = state.persisted.profile === null;
-  const viewLabel = onboarding ? 'Votre groupe' : (TABS.find((t) => t.id === tab)?.label ?? '');
+  const viewLabel = tab === 'about' ? 'Aide et avis' : onboarding ? 'Votre groupe' : (TABS.find((t) => t.id === tab)?.label ?? '');
 
   useEffect(() => {
     if (firstRender.current) {
@@ -128,7 +129,12 @@ export function App() {
           <BrandMark class="brand-mark" />
           ParcPilote
         </span>
-        <StatusLine />
+        <div class="topbar-end">
+          <button class="btn btn-small btn-quiet help-link" type="button" aria-current={tab === 'about' ? 'page' : undefined} onClick={() => setTab('about')}>
+            Aide et avis
+          </button>
+          <StatusLine />
+        </div>
       </header>
       {!onboarding && (
         <nav class="tabbar" id="navigation" aria-label="Navigation principale">
@@ -151,7 +157,9 @@ export function App() {
           </p>
         )}
         {!onboarding && <Alerts />}
-        {onboarding ? (
+        {tab === 'about' ? (
+          <AboutScreen go={setTab} onboarding={onboarding} />
+        ) : onboarding ? (
           <ProfileScreen onboarding onDone={() => setTab('list')} />
         ) : tab === 'now' ? (
           <NowScreen go={setTab} report={setReportId} />

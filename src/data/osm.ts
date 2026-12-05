@@ -88,6 +88,8 @@ function inBbox(area: Bbox, lat: number, lon: number): boolean {
 function sightOf(tags: Record<string, unknown>): 'ride' | 'show' | null {
   if (!str(tags.name, MAX_NAME)) return null;
   if (str(tags.amenity, 40) === 'theatre') return 'show';
+  // Water slides belong to water parks, which are not planned.
+  if (str(tags.attraction, 40) === 'water_slide') return null;
   return str(tags.attraction, 40) || str(tags.tourism, 40) === 'attraction' ? 'ride' : null;
 }
 

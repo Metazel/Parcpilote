@@ -637,8 +637,38 @@ def run_visit(browser: Browser) -> None:
         expect(page.locator("#kids-hint")).to_contain_text("accessibles à 95 cm")
         check_axe(page, "filtre enfants")
 
+    @scenario("Aide et avis : mode d'emploi, avis du testeur, effacement des données (RGAA)")
+    def about():
+        ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.get_by_role("button", name="Aide et avis").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Aide et avis")
+        expect(page).to_have_title("Aide et avis – ParcPilote")
+        expect(page.get_by_text(re.compile(r"version \d+\.\d+\.\d+"))).to_be_visible()
+        page.get_by_label("Problème").check()
+        page.get_by_label("Votre message").fill("La carte ne s'ouvre pas <script>alert(1)</script>")
+        tech = page.get_by_role("list", name="Informations techniques jointes")
+        expect(tech).to_contain_text("Parc : Disneyland Paris")
+        expect(tech).not_to_contain_text("Position :")
+        check_axe(page, "aide et avis")
+        shot(page, "25-aide-avis")
+        page.get_by_role("button", name="Copier le message").click()
+        status = page.locator("#feedback-title ~ p[role=status]")
+        expect(status).to_contain_text(re.compile("copié|Copie impossible"))
+        copied = page.evaluate("navigator.clipboard.readText().catch(() => '')")
+        if copied:
+            assert copied.startswith("Avis ParcPilote : Problème"), copied
+            assert "Version : ParcPilote" in copied
+        page.get_by_role("button", name="Effacer toutes mes données").click()
+        page.get_by_role("button", name="Confirmer : tout effacer").click()
+        expect(page.get_by_role("heading", name="Votre groupe")).to_be_visible()
+        # Everything was erased; the app starts afresh (it may download the park map again).
+        state = page.evaluate("JSON.parse(localStorage.getItem('parcpilote:v1') || '{}')")
+        assert not state.get("profile") and not state.get("wishes"), state
+        assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
+
     needs()
     kids()
+    about()
     ctx.close()
 
 

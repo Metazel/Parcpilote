@@ -2,9 +2,9 @@ import { seedCatalog } from '../data/catalog';
 import { OSM_CACHE_PREFIX, RESORT_BBOX, bboxAround, fetchOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
 import { curatedParks, demoSnapshot } from '../data/demo';
-import { type DestinationDef, destination } from '../data/destinations';
-import { MANUAL_WAIT_MIN, cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot } from '../data/manual';
-import { type FetchFn, LiveDataError, type LiveBundle, type Opening, loadLive, placeFromSights } from '../data/themeparks';
+import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
+import { cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot } from '../data/manual';
+import { type FetchFn, LiveDataError, type LiveBundle, type Opening, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
@@ -14,11 +14,13 @@ import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '.
 import type { GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
 import { updateCorrection } from '../domain/waits';
 import type { PlannerClient } from './planner';
+import type { CompactSight } from '../domain/walkGraph';
 import {
   type CustomPlace,
   type DayProgress,
   type PersistedState,
   type Settings,
+  STORAGE_KEY,
   type StorageLike,
   emptyDay,
   loadState,
@@ -289,7 +291,7 @@ export class AppStore {
     const { settings } = this.state.persisted;
     const def = this.def;
     if (!def.live) {
-      this.enterManual(`Mode estimé : ${def.name} ne publie pas ses temps d’attente. Attentes estimées à ${MANUAL_WAIT_MIN} min, à corriger sur place depuis « Maintenant » ; saisissez les séances des spectacles dans Ma liste.`);
+      this.enterManual(`Mode estimé : ${def.name} ne publie pas ses temps d’attente. Attentes estimées selon l’heure d’après une journée type, à corriger sur place depuis « Maintenant » ; saisissez les séances des spectacles dans Ma liste.`);
       return;
     }
     if (def.features.demo && (settings.source === 'demo' || !this.deps.fetchFn)) {
@@ -309,7 +311,7 @@ export class AppStore {
       const wasFallback = this.state.data.mode === 'demo' || this.state.data.mode === 'manual';
       this.officialRestaurants = bundle.restaurants;
       const sights = this.osmDest === def.id ? (this.osmData?.sights ?? []) : [];
-      const catalog = placeFromSights(bundle.catalog, sights, bundle.snapshot.parks) ?? new Map(bundle.catalog);
+      const catalog = withSights(def, bundle.catalog, sights, bundle.snapshot.parks) ?? new Map(bundle.catalog);
       const park = bundle.snapshot.parks[0];
       if (park) for (const p of customPlaces(this.state.persisted.custom, def.id, park)) catalog.set(p.id, p);
       this.set({ catalog, resort: { def, parks: bundle.snapshot.parks }, data: { mode: 'live', state: 'ok', message: liveNotice(def, bundle), fetchedAt: real }, now: real, openings: bundle.openings });
@@ -341,7 +343,7 @@ export class AppStore {
     } else if (this.def.features.demo) {
       this.enterDemo(`Temps d’attente en direct inaccessibles (${why}) : journée de démonstration simulée.`);
     } else if (this.state.catalog.size > 0 && this.state.resort.parks.length > 0) {
-      this.enterManual(`Mode estimé : temps d’attente en direct inaccessibles (${why}). Attentes estimées à ${MANUAL_WAIT_MIN} min, à corriger sur place depuis « Maintenant ».`);
+      this.enterManual(`Mode estimé : temps d’attente en direct inaccessibles (${why}). Attentes estimées selon l’heure d’après une journée type, à corriger sur place depuis « Maintenant ».`);
     } else {
       this.set({ data: { mode: 'unavailable', state: 'ok', message: `Données de ${this.def.name} inaccessibles (${why}). Réessai automatique ; une première connexion est nécessaire pour ce parc.`, fetchedAt: null }, now: real });
     }
@@ -459,7 +461,7 @@ export class AppStore {
       this.manualTick(true);
       return;
     }
-    const placed = placeFromSights(this.state.catalog, data.sights, this.state.resort.parks);
+    const placed = withSights(def, this.state.catalog, data.sights, this.state.resort.parks);
     if (placed) this.set({ catalog: placed });
     this.rebuildPois();
     this.recompute();
@@ -1148,6 +1150,21 @@ export class AppStore {
     return { paths: this.state.osm.status === 'ok', list };
   }
 
+  /**
+   * Right to erasure: removes everything this app keeps on the device (profile, lists, day,
+   * cached park data). The caller reloads the page afterwards.
+   */
+  forgetAll(): void {
+    const keys = [STORAGE_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    for (const k of keys) {
+      try {
+        this.deps.storage.removeItem(k);
+      } catch {
+        // already gone, or storage blocked
+      }
+    }
+  }
+
   resetDay(): void {
     this.firedAlerts.clear();
     this.persist({ day: emptyDay(this.state.now) });
@@ -1206,4 +1223,12 @@ export function liveNotice(def: DestinationDef, bundle: Pick<LiveBundle, 'closur
     return `${def.name} ne publie pas ses horaires du jour : ${hm(o)}–${hm(c)} supposés. Vérifiez-les sur le site officiel avant de partir.`;
   }
   return null;
+}
+
+/** Positions (feeds without any) and local names (feeds in English) taken from OpenStreetMap; null if nothing changed. */
+function withSights(def: DestinationDef, catalog: ReadonlyMap<string, Place>, sights: readonly CompactSight[], parks: readonly ParkInfo[]): Map<string, Place> | null {
+  if (sights.length === 0) return null;
+  const placed = placeFromSights(catalog, sights, parks);
+  const named = def.osmNames ? nameFromSights(placed ?? catalog, sights) : null;
+  return named ?? placed;
 }

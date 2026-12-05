@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DESTINATIONS, destination } from '../src/data/destinations';
-import { MANUAL_WAIT_MIN, defParks, manualCatalog, manualSnapshot } from '../src/data/manual';
+import { defParks, estimatedWait, manualCatalog, manualSnapshot } from '../src/data/manual';
 import { buildPois } from '../src/data/pois';
 import { type FetchFn, destinationMatches, loadLive, parkGates, parseDestinations } from '../src/data/themeparks';
 import { emptyDay, parseCatalogCache } from '../src/state/storage';
@@ -139,7 +139,12 @@ describe('manual mode', () => {
     expect(snap.showtimes[show.id]).toEqual([at(15)]);
     expect(snap.hours.spirou).toEqual({ open: at(9), close: at(19), emh: null });
     const usual = manualSnapshot(at(10), catalog, defParks(spirou), 'spirou', emptyDay(at(10)));
-    expect(usual.attractions[ride.id]?.standby).toBe(MANUAL_WAIT_MIN);
+    expect(usual.attractions[ride.id]?.standby).toBe(estimatedWait(at(10)));
+    // A typical day: quiet at opening, busiest mid-afternoon, quieter in the evening.
+    expect(estimatedWait(at(10))).toBeLessThan(estimatedWait(at(15)));
+    expect(estimatedWait(at(19))).toBeLessThan(estimatedWait(at(15)));
+    expect(estimatedWait(at(15))).toBeLessThanOrEqual(25);
+    expect(estimatedWait(at(3))).toBeGreaterThanOrEqual(5);
     expect(usual.hours.spirou).toMatchObject({ open: at(10), close: at(18) });
     const late = manualSnapshot(at(18, 30), catalog, defParks(spirou), 'spirou', emptyDay(at(18, 30)));
     expect(late.attractions[ride.id]?.status).toBe('CLOSED');
@@ -243,7 +248,7 @@ describe('AppStore across parks', () => {
     await reloaded.refresh();
     const s = reloaded.getState();
     expect(s.data.mode).toBe('manual');
-    expect(s.snapshot?.attractions['api-zeus']).toMatchObject({ status: 'OPERATING', standby: MANUAL_WAIT_MIN });
+    expect(s.snapshot?.attractions['api-zeus']).toMatchObject({ status: 'OPERATING', standby: estimatedWait(real) });
   });
 
   it('says so when a park was never loaded and the feed is down', async () => {
