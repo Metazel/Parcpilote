@@ -1,6 +1,8 @@
 import { seedCatalog } from '../data/catalog';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
+import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
+import { safeId } from '../data/validate';
 import { curatedParks, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
 import { cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot } from '../data/manual';
@@ -41,6 +43,8 @@ export interface Alert {
   readonly level: 'info' | 'warn';
   readonly text: string;
   readonly at: number;
+  /** Time to leave (show, Premier Access, table, Carte Facilité): may vibrate and notify. */
+  readonly remind: boolean;
 }
 
 export interface DataStatus {
@@ -82,6 +86,8 @@ export interface AppState {
   readonly prepDate: string | null;
   /** Place or service point the map should open on (from « Un besoin ? »). */
   readonly mapFocus: string | null;
+  /** List received through a link, waiting for the visitor's choice. */
+  readonly pendingShare: SharedList | null;
 }
 
 /** A day to come, as offered for preparation. */
@@ -171,6 +177,7 @@ export class AppStore {
       openings: [],
       prepDate: null,
       mapFocus: null,
+      pendingShare: null,
     };
     this.state = { ...this.state, now: this.clockNow() };
   }
@@ -624,10 +631,10 @@ export class AppStore {
 
   // ---- alerts -------------------------------------------------------------
 
-  private pushAlert(key: string, level: Alert['level'], text: string): void {
+  private pushAlert(key: string, level: Alert['level'], text: string, remind = false): void {
     if (this.firedAlerts.has(key)) return;
     this.firedAlerts.add(key);
-    const alert: Alert = { id: key, level, text, at: this.state.now };
+    const alert: Alert = { id: key, level, text, at: this.state.now, remind };
     this.set({ alerts: [alert, ...this.state.alerts.filter((a) => a.id !== key)].slice(0, MAX_ALERTS) });
   }
 
@@ -666,16 +673,18 @@ export class AppStore {
     if (shows.length !== this.state.persisted.day.shows.length) this.patchDay({ shows });
 
     const first = plan.steps[0];
-    if (first && (first.kind === 'show' || first.kind === 'pa') && first.latestDepartAt !== null) {
+    const booked = first?.kind === 'meal' && first.meal?.reservationAt != null;
+    if (first && (first.kind === 'show' || first.kind === 'pa' || booked) && first.latestDepartAt !== null) {
       const left = (first.latestDepartAt - now) / MINUTE;
       if (left <= 15 && left >= 0) {
-        this.pushAlert(`go:${first.targetId}:${first.startAt}`, 'warn', `Pars vers ${first.name} au plus tard à ${formatHM(first.latestDepartAt)}.`);
+        const what = booked ? `votre table (${first.name}, réservée à ${formatHM(first.meal!.reservationAt!)})` : first.name;
+        this.pushAlert(`go:${first.targetId}:${first.startAt}`, 'warn', `Partez vers ${what} au plus tard à ${formatHM(first.latestDepartAt)}.`, true);
       }
     }
     const resv = this.state.persisted.profile?.easyAccess ? this.state.persisted.day.easyAccess : null;
     if (resv && now >= resv.returnAt) {
       const name = this.state.catalog.get(resv.rideId)?.name ?? 'L’attraction';
-      this.pushAlert(`easy:${resv.rideId}:${resv.returnAt}`, 'info', `Carte Facilité : ${name} est accessible depuis ${formatHM(resv.returnAt)}.`);
+      this.pushAlert(`easy:${resv.rideId}:${resv.returnAt}`, 'info', `Carte Facilité : ${name} est accessible depuis ${formatHM(resv.returnAt)}.`, true);
     }
     if (data.mode !== 'demo' && data.fetchedAt !== null && now - data.fetchedAt > STALE_AFTER_MS) {
       this.pushAlert(`stale:${data.fetchedAt}`, 'warn', `Données datant de ${formatHM(data.fetchedAt)} : prévisions moins fiables.`);
@@ -1199,6 +1208,49 @@ export class AppStore {
     this.persist({ day: emptyDay(this.state.now) });
     this.set({ alerts: [], forcedNextId: null, plan: null, planPending: false });
     this.recompute();
+  }
+
+  setReminders(reminders: boolean): void {
+    this.persist({ settings: { ...this.state.persisted.settings, reminders } });
+  }
+
+  // ---- list shared by link -------------------------------------------------
+
+  /** A list received by link: kept aside until the visitor chooses (never applied silently). */
+  offerShare(list: SharedList | null): void {
+    if (list) this.set({ pendingShare: list });
+    else this.pushAlert(`share-bad:${this.state.now}`, 'warn', 'Lien de liste illisible : rien n’a été changé.');
+  }
+
+  dismissShare(): void {
+    this.set({ pendingShare: null });
+  }
+
+  /** Replaces or completes the list of the shared park (switching park first if needed). */
+  async applyShare(mode: 'replace' | 'add'): Promise<void> {
+    const list = this.state.pendingShare;
+    if (!list) return;
+    this.set({ pendingShare: null });
+    if (list.dest !== this.def.id) await this.setDestination(list.dest);
+    const { persisted } = this.state;
+    const incoming = new Map<string, Priority>();
+    for (const [id, p] of list.wishes.slice(0, SHARE_MAX_WISHES)) if (safeId(id) === id && (p === 'must' || p === 'nice')) incoming.set(id, p);
+    const wishes = new Map<string, Priority>(mode === 'add' ? persisted.wishes : []);
+    // Adding keeps the visitor's own priorities; a new attraction comes with the shared one.
+    for (const [id, p] of incoming) if (!wishes.has(id)) wishes.set(id, p);
+    const repeats: Record<string, number> = mode === 'add' ? { ...persisted.repeats } : {};
+    for (const [id, n] of Object.entries(list.repeats)) {
+      if (incoming.has(id) && Number.isInteger(n) && n >= 2 && n <= MAX_REPEATS && !(id in repeats)) repeats[id] = n;
+    }
+    this.persist({ wishes: [...wishes].map(([id, p]) => [id, p] as const), repeats });
+    this.recompute();
+    const known = [...incoming.keys()].filter((id) => this.state.catalog.has(id)).length;
+    const missing = incoming.size - known;
+    this.pushAlert(
+      `share-ok:${this.state.now}`,
+      'info',
+      `Liste reçue ${mode === 'add' ? 'ajoutée à la vôtre' : 'appliquée'} : ${incoming.size} attraction${incoming.size > 1 ? 's' : ''}${missing > 0 && this.state.catalog.size > 0 ? `, dont ${missing} pas encore connue${missing > 1 ? 's' : ''} ici (elle${missing > 1 ? 's' : ''} apparaîtr${missing > 1 ? 'ont' : 'a'} avec les données du parc)` : ''}.`,
+    );
   }
 
   setUseGps(useGps: boolean): void {

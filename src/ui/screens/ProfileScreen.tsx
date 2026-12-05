@@ -356,6 +356,8 @@ function DataSettings() {
 
       </section>
 
+      <Reminders />
+
       <section class="form-section" aria-labelledby="sec-reset">
       <h2 id="sec-reset">Journée</h2>
       {confirmReset ? (
@@ -635,5 +637,50 @@ export function ProfileScreen({ onboarding, onDone }: { onboarding: boolean; onD
         horaires et positions sont indicatifs : vérifiez-les sur place ou sur le <ExternalLink href={resort.def.site}>site officiel de {resort.def.name}</ExternalLink>.
       </p>
     </div>
+  );
+}
+
+/** Opt-in reminders: vibration, and a notification when the app is in the background. */
+function Reminders() {
+  const store = useStore();
+  const { persisted, resort } = useAppState();
+  const [note, setNote] = useState('');
+  const disney = resort.def.features.easyAccess;
+  const supported = typeof Notification !== 'undefined';
+  const toggle = async (on: boolean) => {
+    store.setReminders(on);
+    if (!on) {
+      setNote('');
+      return;
+    }
+    // Permission asked only here, after the visitor's own choice.
+    if (supported && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // Older browsers: vibration only.
+      }
+    }
+    setNote(
+      !supported || Notification.permission !== 'granted'
+        ? 'Notifications non autorisées : le téléphone vibrera et le rappel s’affichera dans l’application.'
+        : 'Rappels activés : vibration, et notification si l’application est en arrière-plan.',
+    );
+  };
+  return (
+    <section class="form-section" aria-labelledby="sec-reminders">
+      <h2 id="sec-reminders">Rappels</h2>
+      <label class="toggle">
+        <input type="checkbox" checked={persisted.settings.reminders} onChange={(e) => void toggle((e.target as HTMLInputElement).checked)} />
+        <span>Vibrer et notifier quand il est temps de partir</span>
+      </label>
+      <p class="hint">
+        {disney ? 'Avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité.' : 'Avant un spectacle, un créneau coupe-file ou une table réservée.'} Seulement quand l’application est ouverte ou en arrière-plan : fermée, elle ne peut pas
+        prévenir (aucun serveur ne vous envoie de message).
+      </p>
+      <p class="hint" role="status">
+        {note}
+      </p>
+    </section>
   );
 }

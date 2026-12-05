@@ -681,6 +681,86 @@ def run_visit(browser: Browser) -> None:
     ctx.close()
 
 
+def run_share(browser: Browser) -> None:
+    """0.12.0 : partager le plan et la liste, liste reçue par lien, rappels."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+    # No share sheet in a test browser: the app falls back to copying, which the test reads back.
+    no_sheet = "delete Navigator.prototype.share"
+    shared: dict[str, str] = {}
+
+    ctx, page, errors = new_page(browser, bypass_csp=True, permissions=["clipboard-read", "clipboard-write"])
+    ctx.add_init_script(no_sheet)
+
+    @scenario("Partager le plan : message avec les horaires et le lien de la liste")
+    def share_plan():
+        onboard(page, child_cm=None, budget=0)
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        set_priority(page, "Big Thunder Mountain", "Si possible")
+        tab(page, "Plan")
+        page.get_by_role("button", name="Partager le plan avec le groupe").click()
+        expect(page.locator("#share-plan-status")).to_contain_text("Copié")
+        text = page.evaluate("navigator.clipboard.readText()")
+        assert "Notre visite à Disneyland Paris" in text, text
+        assert re.search(r"^\d\d:\d\d Peter Pan's Flight", text, re.M), text
+        link = text.strip().splitlines()[-1]
+        assert link.startswith(URL + "#liste=1~dlp~"), link
+        assert "dlp-peter-pan!m" in link and "!n" in link, link
+        shared["link"] = link
+        tab(page, "Ma liste")
+        page.get_by_role("button", name="Partager ma liste").click()
+        expect(page.locator("#share-list-status")).to_contain_text("Copié")
+        assert "Incontournables :\n- Peter Pan's Flight" in page.evaluate("navigator.clipboard.readText()")
+
+    share_plan()
+    ctx.close()
+
+    # Another phone receives the link.
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Liste reçue par lien : rien ne change sans accord, puis la même liste (RGAA)")
+    def receive():
+        onboard(page, child_cm=None, budget=0)
+        page.goto(URL + "#liste=1~dlp~%3Cscript%3E!m")
+        expect(page.locator(".alerts")).to_contain_text("Lien de liste illisible")
+        page.goto(shared["link"])
+        offer = page.get_by_role("region", name="Liste reçue")
+        expect(offer).to_be_visible()
+        expect(offer).to_be_focused()
+        expect(offer).to_contain_text("Disneyland Paris : 2 attractions, dont 1 incontournable")
+        assert "#liste" not in page.url, page.url
+        page.add_script_tag(content=axe)
+        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        problems = [f"{v['id']} {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, problems
+        offer.get_by_role("button", name="Utiliser cette liste").click()
+        expect(page.get_by_role("region", name="Liste reçue")).to_have_count(0)
+        expect(page.locator(".alerts")).to_contain_text("Liste reçue appliquée : 2 attractions")
+        expect(page.get_by_role("radiogroup", name="Priorité pour Peter Pan's Flight").get_by_role("radio", name="Incontournable", exact=True)).to_be_checked()
+        expect(page.get_by_role("radiogroup", name="Priorité pour Big Thunder Mountain").get_by_role("radio", name="Si possible", exact=True)).to_be_checked()
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    receive()
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, permissions=["notifications"])
+
+    @scenario("Rappels : choix du visiteur, gardé après rechargement")
+    def reminders():
+        onboard(page, child_cm=None, budget=0)
+        tab(page, "Groupe")
+        box = page.get_by_label("Vibrer et notifier quand il est temps de partir")
+        expect(box).not_to_be_checked()
+        box.check()
+        # Notifications depend on the browser's answer; vibration and the in-app reminder always work.
+        expect(page.locator("section:has(#sec-reminders) p[role=status]")).to_have_text(re.compile("Rappels activés|le téléphone vibrera"))
+        page.reload()
+        tab(page, "Groupe")
+        expect(page.get_by_label("Vibrer et notifier quand il est temps de partir")).to_be_checked()
+
+    reminders()
+    ctx.close()
+
+
 def run_map(browser: Browser) -> None:
     ctx, page, errors = new_page(browser, permissions=["geolocation"], geolocation={"latitude": 48.8741, "longitude": 2.7757, "accuracy": 15})
 
@@ -1240,7 +1320,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

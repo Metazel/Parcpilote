@@ -4,6 +4,8 @@ import type { ParkInfo, PlanStep } from '../../domain/types';
 import type { Forecast, PrepDay } from '../../state/store';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
+import { ShareButton } from '../components/ShareButton';
+import { listLink, planText } from '../sharePlan';
 import { MEAL_MODE_LABEL, QUEUE_LABEL, REASON_LABEL, STEP_LABEL, minutes, parkClass, stepTitle } from '../format';
 
 const DAY = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' });
@@ -130,6 +132,12 @@ function TodayPlan({ go }: { go: (tab: Tab) => void }) {
         <>
         <p class="hint">Heure d'arrivée à chaque attraction, heure de début pour les spectacles et la pause.</p>
         <RouteList steps={plan.steps} parks={resort.parks} interactive />
+        <ShareButton
+          id="share-plan"
+          label="Partager le plan avec le groupe"
+          title="Notre plan ParcPilote"
+          text={() => planText(`Notre visite à ${resort.def.name}, ${dayLabel(persisted.day.dateKey)}`, plan.steps, listLink(persisted, location.href))}
+        />
         </>
       ) : (
         <p class="muted">Aucune étape faisable pour le moment.</p>
@@ -358,6 +366,12 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
                 Préparer le hors-ligne
               </button>
             </div>
+            <ShareButton
+              id="share-forecast"
+              label="Partager le plan avec le groupe"
+              title="Notre plan ParcPilote"
+              text={() => planText(`Notre visite à ${resort.def.name}, ${dayLabel(day.dateKey)} (prévision)`, plan.steps, listLink(persisted, location.href))}
+            />
             <p class="hint" role="status">
               {offline ?? ''}
             </p>

@@ -2158,3 +2158,22 @@ textarea {
 .feedback-tech {
   overflow-wrap: anywhere;
 }
+
+/* ---- sharing ------------------------------------------------------------ */
+
+.share {
+  margin-block: 0.75rem;
+}
+
+.share .hint:empty {
+  display: none;
+}
+
+.share-offer {
+  border-inline-start: 4px solid var(--brass);
+}
+
+.share-offer:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
