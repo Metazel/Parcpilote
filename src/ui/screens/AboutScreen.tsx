@@ -177,8 +177,8 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
           <li>Aucun compte et aucune collecte : vos réglages, listes et journées restent dans ce téléphone.</li>
           <li>La position, si vous l’activez, est utilisée sur le téléphone seulement, jamais envoyée.</li>
           <li>
-            Pour les attentes et les plans, le téléphone interroge ThemeParks.wiki et OpenStreetMap, qui voient son adresse internet comme pour toute page web. Aucune autre donnée ne leur
-            est transmise.
+            Pour les attentes, le téléphone interroge ThemeParks.wiki. Les plans des parcs viennent du site ParcPilote lui-même (copie mensuelle d’OpenStreetMap), et d’OpenStreetMap
+            seulement en secours. Ces services voient l’adresse internet du téléphone comme pour toute page web ; aucune autre donnée ne leur est transmise.
           </li>
         </ul>
         <ForgetAll />

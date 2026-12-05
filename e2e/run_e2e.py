@@ -54,9 +54,18 @@ def shot(page: Page, name: str) -> None:
         page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
 
 
-def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, **extra) -> tuple[BrowserContext, Page, list[str]]:
+SITE_OSM = re.compile(r".*/osm/[a-z0-9-]+\.json(\?.*)?$")
+
+
+def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
+    # Copies of the OpenStreetMap data served by the site: absent unless a scenario provides one,
+    # so that the other scenarios keep using the simulated Overpass answer.
+    if site_osm is None:
+        ctx.route(SITE_OSM, lambda route: route.fulfill(status=404, body="", content_type="text/plain"))
+    else:
+        ctx.route(SITE_OSM, lambda route: route.fulfill(status=200, body=site_osm, content_type="application/json"))
     if live_mock:
         ctx.route("https://api.themeparks.wiki/**", lambda route: route.fulfill(**mock_api(route.request.url)))
     else:
@@ -729,6 +738,34 @@ def run_map(browser: Browser) -> None:
         expect(page.locator(".nearby-empty")).to_be_visible()
 
     no_osm()
+    ctx.close()
+
+    # The copy served by the site has the same compact form as the one kept on the phone.
+    ctx, page, errors = new_page(browser, tiles=False)
+    onboard(page, child_cm=None, budget=0)
+    tab(page, "Carte")
+    expect(page.locator("path.map-footway").nth(100)).to_be_attached()
+    copy = json.loads(page.evaluate("localStorage.getItem('parcpilote:osm:v3:dlp')"))
+    copy["attribution"] = "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)"
+    ctx.close()
+    ctx, page, errors = new_page(browser, osm=False, tiles=False, site_osm=json.dumps(copy))
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url))
+
+    @scenario("Overpass injoignable : allées et toilettes lues dans la copie servie par le site")
+    def site_copy():
+        onboard(page, child_cm=None, budget=0)
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        tab(page, "Carte")
+        expect(page.locator("path.map-footway").nth(100)).to_be_attached()
+        expect(page.get_by_text("Allées non disponibles : trajets estimés à vol d’oiseau.")).to_have_count(0)
+        page.get_by_role("radiogroup", name="Type de lieu à proximité").get_by_role("radio", name="Toilettes").check()
+        expect(page.locator("ul.nearby li").first).to_contain_text("Toilettes")
+        assert any(SITE_OSM.match(u) for u in asked), "copie du site non demandée"
+        assert not any("overpass-api.de" in u for u in asked), "Overpass interrogé malgré la copie du site"
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    site_copy()
     ctx.close()
 
     for eligible in (True, False):
