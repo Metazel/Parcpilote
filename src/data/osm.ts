@@ -24,7 +24,8 @@ export const OSM_MAX_AGE_MS = 30 * 24 * 3_600_000;
 const MAX_ELEMENTS = 150_000;
 const MAX_NODES = 80_000;
 const MAX_NAME = 120;
-const TIMEOUT_MS = 30_000;
+/** Overpass queues requests when busy (40 s seen for a tiny query on 05/12/2026): wait long enough. */
+const TIMEOUT_MS = 60_000;
 
 const WALKABLE = new Set(['footway', 'pedestrian', 'path', 'steps', 'living_street', 'service', 'corridor', 'track', 'residential', 'unclassified', 'cycleway']);
 const AMENITY: Readonly<Record<string, PoiKind>> = {

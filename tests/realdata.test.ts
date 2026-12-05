@@ -4,8 +4,8 @@ import { buildCompactOsm } from '../src/data/osm';
 import { type FetchFn, loadLive, nameFromSights, parseDestinations, placeFromSights, scheduleOutlook } from '../src/data/themeparks';
 import type { CompactSight } from '../src/domain/walkGraph';
 import type { ParkInfo, Place } from '../src/domain/types';
-import { liveNotice } from '../src/state/store';
-import { at } from './helpers';
+import { AppStore, liveNotice } from '../src/state/store';
+import { MemoryStorage, at } from './helpers';
 
 /**
  * Cases found on the real ThemeParks.wiki feed on 09/11/2026 (structures as observed, values
@@ -156,8 +156,6 @@ describe('placing from OpenStreetMap stays within the park', () => {
 
 describe('real feed: Nigloland in the app', () => {
   it('tries OpenStreetMap again after a busy Overpass, then places the attractions', async () => {
-    const { AppStore } = await import('../src/state/store');
-    const { MemoryStorage } = await import('./helpers');
     let overpassCalls = 0;
     const api: Record<string, unknown> = {
       '/destinations': { destinations: [{ slug: 'niglolandresort', name: 'Nigloland', parks: [{ id: 'nig', name: 'Nigloland' }] }] },
@@ -174,17 +172,59 @@ describe('real feed: Nigloland in the app', () => {
       const body = api[url.replace('https://api.themeparks.wiki/v1', '')];
       return { ok: body !== undefined, status: body === undefined ? 404 : 200, json: async () => body };
     };
-    const store = new AppStore({ storage: new MemoryStorage(), fetchFn, realNow: () => at(11) });
+    let real = at(11);
+    const store = new AppStore({ storage: new MemoryStorage(), fetchFn, realNow: () => real });
     await store.setDestination('nigloland');
     await new Promise((r) => setTimeout(r, 0));
     expect(store.getState().data.mode).toBe('live');
-    // The first download fails; the live load that follows tries once more, and succeeds.
+    // The first download fails: the park stays usable, at its centre.
+    expect(overpassCalls).toBe(1);
+    expect(store.getState().catalog.get('api-r1')).toMatchObject(NIGLO.center!);
+    // Not again at once (Overpass is saturated), but 30 seconds later.
+    store.tick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(overpassCalls).toBe(1);
+    real += 31_000;
+    store.tick();
+    await new Promise((r) => setTimeout(r, 0));
     expect(overpassCalls).toBe(2);
     expect(store.getState().catalog.get('api-r1')).toMatchObject({ lat: 48.2635, lon: 4.615 });
     // A later live refresh keeps the OpenStreetMap position.
     await store.refresh();
     expect(store.getState().catalog.get('api-r1')).toMatchObject({ lat: 48.2635, lon: 4.615 });
     expect(overpassCalls).toBe(2);
+    // Once it worked, no more downloads.
+    real += 10 * 60_000;
+    store.tick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(overpassCalls).toBe(2);
+  });
+
+  it('backs off when Overpass keeps failing: 30 s, 2 min, then every 5 min', async () => {
+    let calls = 0;
+    const fetchFn: FetchFn = async (url) => {
+      if (url.startsWith('https://overpass-api.de/')) {
+        calls++;
+        return { ok: false, status: 502, json: async () => null };
+      }
+      return { ok: false, status: 404, json: async () => null };
+    };
+    let real = at(11);
+    const store = new AppStore({ storage: new MemoryStorage(), fetchFn, realNow: () => real });
+    await store.setDestination('puydufou');
+    await new Promise((r) => setTimeout(r, 0));
+    const seen = [calls];
+    for (const step of [31_000, 121_000, 301_000, 301_000]) {
+      real += step - 2_000;
+      store.tick();
+      await new Promise((r) => setTimeout(r, 0));
+      seen.push(calls);
+      real += 2_000;
+      store.tick();
+      await new Promise((r) => setTimeout(r, 0));
+      seen.push(calls);
+    }
+    expect(seen).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5]);
   });
 });
 

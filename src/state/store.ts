@@ -116,6 +116,8 @@ export interface StoreDeps {
 
 const TICK_MS = 5_000;
 const LIVE_REFRESH_MS = 5 * MINUTE;
+/** Overpass is often saturated: try again soon, then every 5 minutes while the app is open. */
+const OSM_RETRY_MS = [30_000, 2 * MINUTE, 5 * MINUTE] as const;
 const OFFLINE_MAX_AGE_MS = 90 * MINUTE;
 const STALE_AFTER_MS = 20 * MINUTE;
 const CLOSED_REPORT_MS = 30 * MINUTE;
@@ -127,6 +129,9 @@ export class AppStore {
   private state: AppState;
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private osmRetryAt: number | null = null;
+  private osmFailures = 0;
+  private osmLoading = false;
   private nextLiveAttempt = 0;
   private liveFailures = 0;
   /** Live load in flight, per destination (a switch starts its own load). */
@@ -242,6 +247,10 @@ export class AppStore {
       this.persist({ day: emptyDay(now) });
     }
     this.set({ now });
+    if (this.osmRetryAt !== null && this.deps.realNow() >= this.osmRetryAt && !this.osmLoading) {
+      this.osmRetryAt = null;
+      void this.loadOsm();
+    }
     if (this.state.data.mode === 'demo') {
       // Demo data moves in 5-minute steps: regenerate only then (or when a breakdown is simulated).
       const key = `${Math.floor(now / (5 * MINUTE))}|${JSON.stringify(this.state.persisted.day.forcedDown)}`;
@@ -420,6 +429,7 @@ export class AppStore {
     const area = this.osmArea();
     const key = `${OSM_CACHE_PREFIX}${def.id}`;
     this.osmDest = def.id;
+    this.osmLoading = true;
     let data = null;
     try {
       const raw = this.deps.storage.getItem(key);
@@ -442,9 +452,15 @@ export class AppStore {
         failed = true;
       }
     }
+    this.osmLoading = false;
     if (def.id !== this.def.id) return; // destination changed meanwhile
-    // Overpass is often busy: a failed download is tried again at the next live refresh.
-    if (failed) this.osmDest = '';
+    if (failed) {
+      this.osmRetryAt = this.deps.realNow() + OSM_RETRY_MS[Math.min(this.osmFailures, OSM_RETRY_MS.length - 1)]!;
+      this.osmFailures++;
+    } else {
+      this.osmRetryAt = null;
+      this.osmFailures = 0;
+    }
     this.osmData = data;
     this.deps.planner?.setNetwork(data);
     if (!data) {
@@ -904,6 +920,8 @@ export class AppStore {
     this.officialRestaurants = [];
     this.osmData = null;
     this.osmDest = '';
+    this.osmRetryAt = null;
+    this.osmFailures = 0;
     this.liveFailures = 0;
     this.nextLiveAttempt = 0;
     this.lastManualKey = '';
@@ -1141,8 +1159,8 @@ export class AppStore {
 
   /** Downloads what a visit needs without network (walkways, services); true when ready. */
   async prepareOffline(): Promise<{ readonly paths: boolean; readonly list: boolean }> {
-    if (this.state.osm.status !== 'ok') {
-      this.osmDest = '';
+    if (this.state.osm.status !== 'ok' && !this.osmLoading) {
+      this.osmRetryAt = null;
       await this.loadOsm();
     }
     const cache = this.state.persisted.catalogCache;
