@@ -2,7 +2,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import pkg from './package.json';
+import pkg from './package.json' with { type: 'json' };
 
 /**
  * Two build targets:
