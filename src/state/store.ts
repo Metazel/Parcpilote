@@ -1,5 +1,5 @@
 import { seedCatalog } from '../data/catalog';
-import { OSM_CACHE_PREFIX, RESORT_BBOX, bboxAround, fetchOsm, parseCompactOsm } from '../data/osm';
+import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
 import { curatedParks, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
@@ -422,7 +422,10 @@ export class AppStore {
     return center ? bboxAround(center, def.radiusM) : null;
   }
 
-  /** Loads footways and service points: device cache first, then Overpass once. */
+  /**
+   * Loads footways and service points: device cache, then the copy served by the site (refreshed
+   * monthly), then Overpass as a last resort. An older device copy still beats a download.
+   */
   async loadOsm(): Promise<void> {
     const now = this.deps.realNow();
     const def = this.def;
@@ -430,28 +433,36 @@ export class AppStore {
     const key = `${OSM_CACHE_PREFIX}${def.id}`;
     this.osmDest = def.id;
     this.osmLoading = true;
-    let data = null;
+    let cached = null;
     try {
       const raw = this.deps.storage.getItem(key);
-      if (raw && raw.length < 6_000_000) data = parseCompactOsm(JSON.parse(raw), now);
+      if (raw && raw.length < 6_000_000) cached = parseCompactOsm(JSON.parse(raw), now, OSM_SITE_MAX_AGE_MS);
     } catch {
-      data = null;
+      cached = null;
     }
+    let data = cached && now - cached.fetchedAt <= OSM_MAX_AGE_MS ? cached : null;
     let failed = false;
-    if (!data && this.deps.fetchFn && area) {
-      try {
-        // Sights: the catalogue of parks without live feed, and positions for feeds without any.
-        data = await fetchOsm(this.deps.fetchFn, now, area, !def.live || def.parks.length === 0);
+    if (!data && this.deps.fetchFn) {
+      const site = __PWA__ ? await fetchSiteOsm(this.deps.fetchFn, def.id, now) : null;
+      data = site && (!cached || site.fetchedAt > cached.fetchedAt) ? site : cached;
+      if (!data && area) {
+        try {
+          // Sights: the catalogue of parks without live feed, and positions for feeds without any.
+          data = await fetchOsm(this.deps.fetchFn, now, area, !def.live || def.parks.length === 0);
+        } catch {
+          data = null;
+          failed = true;
+        }
+      }
+      if (data && data !== cached) {
         try {
           this.deps.storage.setItem(key, JSON.stringify(data));
         } catch {
           // Storage full or blocked: keep the data for this session only.
         }
-      } catch {
-        data = null;
-        failed = true;
       }
     }
+    if (!data) data = cached;
     this.osmLoading = false;
     if (def.id !== this.def.id) return; // destination changed meanwhile
     if (failed) {

@@ -1,0 +1,108 @@
+# ParcPilote — copies mensuelles des données OpenStreetMap servies par le site (static/osm/).
+#
+#   fetch   : télécharge chaque parc depuis Overpass (lecture seule, aucun droit d'écriture)
+#   propose : contrôle les fichiers produits et les pousse sur une branche donnees-osm-AAAA-MM
+#
+# La branche n'est jamais fusionnée ici : la PR est ouverte par la maintenance du lundi, passe
+# les contrôles « Vérifier », « Construire » et « Recette navigateur », puis est fusionnée.
+# Sécurité : actions épinglées par empreinte (SHA), permissions minimales par job, aucun secret.
+# Le seul job qui peut écrire n'exécute aucun paquet npm ; il n'accepte que des fichiers
+# static/osm/<parc>.json valides.
+# Licence des données : © les contributeurs OpenStreetMap, ODbL 1.0 (voir static/osm/LISEZMOI.md).
+
+name: Données OpenStreetMap
+
+on:
+  schedule:
+    # Le 3 de chaque mois vers 4 h (heure de Paris), heure creuse pour Overpass.
+    - cron: "23 3 3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: osm
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    name: Télécharger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run osm:site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: osm
+          path: static/osm/*.json
+          retention-days: 3
+          if-no-files-found: error
+
+  propose:
+    name: Proposer
+    needs: fetch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: osm
+          path: ${{ runner.temp }}/osm
+      - name: Contrôler et copier les fichiers
+        env:
+          SRC: ${{ runner.temp }}/osm
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, shutil
+          from pathlib import Path
+          src, dst = Path(os.environ["SRC"]), Path("static/osm")
+          expected = "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)"
+          count = 0
+          for f in sorted(src.rglob("*")):
+              if f.is_dir():
+                  continue
+              rel = f.relative_to(src).as_posix()
+              if f.is_symlink() or not re.fullmatch(r"[a-z0-9-]{2,32}\.json", rel):
+                  raise SystemExit(f"fichier refusé : {rel!r}")
+              if f.stat().st_size > 4_000_000:
+                  raise SystemExit(f"fichier trop gros : {rel}")
+              data = json.loads(f.read_text(encoding="utf-8"))
+              ok = (
+                  isinstance(data, dict) and data.get("v") == 3 and data.get("attribution") == expected
+                  and all(isinstance(data.get(k), list) for k in ("bbox", "lat", "lon", "edges", "names", "pois", "sights"))
+                  and isinstance(data.get("fetchedAt"), int) and len(data["lat"]) == len(data["lon"]) >= 20
+              )
+              if not ok:
+                  raise SystemExit(f"contenu refusé : {rel}")
+              shutil.copyfile(f, dst / rel)
+              count += 1
+          if count == 0:
+              raise SystemExit("aucun fichier")
+          print(f"{count} fichier(s) contrôlé(s)")
+          PY
+      - name: Pousser la branche donnees-osm-AAAA-MM
+        run: |
+          git add static/osm
+          if git diff --cached --quiet; then
+            echo "Aucun changement."
+            exit 0
+          fi
+          branch="donnees-osm-$(date -u +%Y-%m)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "données : copies OpenStreetMap de $(date -u +%Y-%m) (ODbL)"
+          git push --force origin "HEAD:refs/heads/${branch}"
+          echo "Branche ${branch} poussée." >> "$GITHUB_STEP_SUMMARY"
