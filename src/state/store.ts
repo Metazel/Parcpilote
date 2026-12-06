@@ -2,6 +2,7 @@ import { seedCatalog } from '../data/catalog';
 import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
 import { refLayer } from '../data/rideRef';
 import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
+import { MAX_GROUPS, MEET_MAX_DURATION, MEET_MIN_DURATION, PLACE_LABEL_MAX, cleanGroupName, cleanLabel, type GroupStatus, type Meeting, type MeetingProposal, type SharedPlace } from '../data/groups';
 import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
@@ -110,6 +111,8 @@ export interface AppState {
   readonly mapFocus: string | null;
   /** List received through a link, waiting for the visitor's choice. */
   readonly pendingShare: SharedList | null;
+  /** Meeting proposed by another group, waiting for an answer. */
+  readonly pendingMeeting: MeetingProposal | null;
   /** Exploits just won, celebrated for a few seconds. */
   readonly celebration: { readonly key: string; readonly titles: readonly string[] } | null;
 }
@@ -152,6 +155,52 @@ const OFFLINE_MAX_AGE_MS = 90 * MINUTE;
 const STALE_AFTER_MS = 20 * MINUTE;
 const CLOSED_REPORT_MS = 30 * MINUTE;
 const DEMO_BREAKDOWN_MS = 45 * MINUTE;
+/** The meeting set with another group, planned as a show of that id. */
+export const MEET_ID = 'meet-rdv';
+
+/** The catalogue plus the meeting, as a show at the meeting place. */
+function withMeeting(catalog: ReadonlyMap<string, Place>, m: Meeting, park: ParkId): Map<string, Place> {
+  const out = new Map(catalog);
+  const at = m.place.id ? catalog.get(m.place.id) : undefined;
+  out.set(MEET_ID, {
+    kind: 'show',
+    id: MEET_ID,
+    name: m.with ? `Rendez-vous avec « ${m.with} » : ${m.place.label}` : `Rendez-vous : ${m.place.label}`,
+    park: at?.park ?? park,
+    land: at?.land ?? '',
+    lat: m.place.lat,
+    lon: m.place.lon,
+    durationMin: m.minutes,
+    arriveBeforeMin: { low: 5, mid: 5, high: 5 },
+  });
+  return out;
+}
+
+/** A place to say where we are or to meet: id when it has one, label, position. */
+export interface PlaceChoice {
+  readonly key: string;
+  readonly label: string;
+  readonly place: SharedPlace;
+}
+
+export interface MergeItem {
+  readonly id: string;
+  readonly name: string;
+  readonly priority: Priority;
+}
+
+/** What two groups must settle together before finishing the visit as one. */
+export interface MergePreview {
+  readonly onlyTheirs: readonly MergeItem[];
+  readonly onlyMine: readonly MergeItem[];
+  /** Wanted by both, with the higher priority kept. */
+  readonly both: readonly MergeItem[];
+  /** Too tall for the smallest of the whole group: out of the common plan. */
+  readonly tooTall: readonly MergeItem[];
+  /** Kept, but not fitting before closing together. */
+  readonly wontFit: readonly MergeItem[];
+}
+
 /** Below this, free time is not worth offering. */
 export const FREE_TIME_MIN = 20;
 
@@ -228,6 +277,7 @@ export class AppStore {
       prepDate: null,
       mapFocus: null,
       pendingShare: null,
+      pendingMeeting: null,
       celebration: null,
     };
     this.visitorFacts = loadVisitorFacts(deps.storage);
@@ -654,16 +704,39 @@ export class AppStore {
   }
 
   recompute(): void {
-    const { persisted, now, catalog } = this.state;
-    const snapshot = this.effectiveSnapshot();
-    const profile = persisted.profile;
-    if (!snapshot || !profile) {
+    const input = this.planInputNow();
+    if (!input) {
       this.planSeq++;
       this.set({ plan: null, planPending: false, advice: null });
       return;
     }
+    const now = this.state.now;
+    this.lastPlanAt = now;
+    const seq = ++this.planSeq;
+    const planner = this.deps.planner;
+    if (!planner) {
+      this.applyPlan(seq, input, computePlan({ ...input, network: this.network() }));
+      return;
+    }
+    this.set({ planPending: true });
+    planner.plan(input).then(
+      (plan) => this.applyPlan(seq, input, plan),
+      // Worker failure: compute here rather than leave the user without a plan.
+      () => this.applyPlan(seq, input, computePlan({ ...input, network: this.network() })),
+    );
+  }
+
+  /** Everything the planner needs, as things stand; null without data or group. */
+  private planInputNow(override?: { readonly wishes: ReadonlyArray<readonly [string, Priority]>; readonly profile: GroupProfile }): PlanInput | null {
+    const { persisted, now } = this.state;
+    const snapshot = this.effectiveSnapshot();
+    const profile = override?.profile ?? persisted.profile;
+    if (!snapshot || !profile) return null;
     const { day } = persisted;
-    const wishes = new Map<string, Priority>(persisted.wishes);
+    // A meeting set with another group is planned like a show: be there on time, stay a while.
+    const catalog = day.meeting ? withMeeting(this.state.catalog, day.meeting, this.currentPosition().park) : this.state.catalog;
+    const persistedWishes = override?.wishes ?? persisted.wishes;
+    const wishes = new Map<string, Priority>(persistedWishes);
     const repeats = new Map(Object.entries(persisted.repeats));
     const doneCounts = new Map<string, number>();
     for (const id of day.done) doneCounts.set(id, (doneCounts.get(id) ?? 0) + 1);
@@ -687,7 +760,7 @@ export class AppStore {
       profile: { ...profile, easyAccess: profile.easyAccess && this.def.features.easyAccess, emhAccess: profile.emhAccess && this.def.features.emh },
       wishes,
       repeats,
-      shows: day.shows,
+      shows: day.meeting ? [...day.shows, { showId: MEET_ID, start: day.meeting.at }] : day.shows,
       paBookings: day.paBookings,
       done,
       doneCounts,
@@ -701,19 +774,7 @@ export class AppStore {
       previousNextId: prevFirst?.kind === 'ride' ? prevFirst.targetId : undefined,
       forcedNextId,
     };
-    this.lastPlanAt = now;
-    const seq = ++this.planSeq;
-    const planner = this.deps.planner;
-    if (!planner) {
-      this.applyPlan(seq, input, computePlan({ ...input, network: this.network() }));
-      return;
-    }
-    this.set({ planPending: true });
-    planner.plan(input).then(
-      (plan) => this.applyPlan(seq, input, plan),
-      // Worker failure: compute here rather than leave the user without a plan.
-      () => this.applyPlan(seq, input, computePlan({ ...input, network: this.network() })),
-    );
+    return input;
   }
 
   /** Installs a computed plan unless a newer request was made meanwhile. */
@@ -851,6 +912,12 @@ export class AppStore {
     const { day } = this.state.persisted;
     if (step.kind === 'easy-book') {
       if (step.returnAt !== null) this.registerEasyAccess(step.targetId, step.returnAt);
+      return;
+    }
+    if (step.targetId === MEET_ID) {
+      this.patchDay({ meeting: null, position: { lat: step.position.lat, lon: step.position.lon, park: step.position.park, key: MEET_ID } });
+      this.set({ forcedNextId: null, plan: this.planWithout((s) => s === step) });
+      this.recompute();
       return;
     }
     this.logStep(step);
@@ -1133,6 +1200,169 @@ export class AppStore {
     }
     this.set({ forcedNextId: rideId });
     this.recompute();
+  }
+
+  // ---- other groups --------------------------------------------------------------
+
+  setGroupName(raw: string): boolean {
+    const groupName = cleanGroupName(raw);
+    if (!groupName) return false;
+    this.persist({ settings: { ...this.state.persisted.settings, groupName } });
+    return true;
+  }
+
+  private placeOf(id: string): SharedPlace | null {
+    const p: { name: string; lat: number; lon: number } | undefined = this.state.catalog.get(id) ?? this.state.pois.find((x) => x.id === id && x.name);
+    const label = p ? cleanLabel(p.name, PLACE_LABEL_MAX) : '';
+    return p && label ? { id, label, lat: p.lat, lon: p.lon } : null;
+  }
+
+  /** Where we could say we are, or meet: next step, last step, our position, then the nearest places. */
+  placeChoices(): PlaceChoice[] {
+    const out: PlaceChoice[] = [];
+    const add = (key: string, label: string, place: SharedPlace | null) => {
+      if (place && !out.some((c) => c.place.id !== null && c.place.id === place.id)) out.push({ key, label, place });
+    };
+    const first = this.state.plan?.steps.find((st) => st.targetId && st.targetId !== MEET_ID);
+    if (first) add(`id:${first.targetId}`, `${this.placeOf(first.targetId)?.label ?? first.name} (prochaine étape)`, this.placeOf(first.targetId));
+    const last = this.state.persisted.day.position;
+    if (last && !last.key.startsWith('gate-') && last.key !== MEET_ID) add(`id:${last.key}`, `${this.placeOf(last.key)?.label ?? ''} (dernière étape)`, this.placeOf(last.key));
+    const gps = this.state.gps;
+    if (gps) out.push({ key: 'gps', label: 'Notre position (GPS, à 10 m près)', place: { id: null, label: 'Notre position', lat: gps.lat, lon: gps.lon } });
+    const here = this.currentPosition();
+    const near = [...this.state.catalog.values(), ...this.state.pois.filter((x) => x.kind === 'food' && x.name)]
+      .map((x) => ({ x, d: haversineM(here, x) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 20);
+    for (const { x } of near) add(`id:${x.id}`, cleanLabel(x.name, PLACE_LABEL_MAX), this.placeOf(x.id));
+    return out;
+  }
+
+  /** « Where we are », to send: needs our group's name and a place among `placeChoices`. */
+  statusToSend(choiceKey: string): GroupStatus | null {
+    const name = this.state.persisted.settings.groupName;
+    const choice = this.placeChoices().find((c) => c.key === choiceKey);
+    if (!name || !choice) return null;
+    const next = this.state.plan?.steps.find((st) => st.targetId && st.targetId !== choice.place.id && st.targetId !== MEET_ID);
+    return {
+      dest: this.def.id,
+      name,
+      at: this.state.now,
+      place: choice.place,
+      next: next ? { label: cleanLabel(next.name || 'Repas', PLACE_LABEL_MAX) || 'Repas', at: next.arriveAt } : null,
+    };
+  }
+
+  /** A message from another group: kept (latest per group), never changes our plan. */
+  receiveStatus(s: GroupStatus | null): void {
+    if (!s) return;
+    if (s.dest !== this.def.id) {
+      this.pushAlert(`group-other:${s.name}`, 'warn', `Message de « ${s.name} » pour un autre parc : ignoré.`);
+      return;
+    }
+    const others = this.state.persisted.day.groups.filter((g) => g.name !== s.name);
+    const prev = this.state.persisted.day.groups.find((g) => g.name === s.name);
+    if (prev && prev.at > s.at) return; // an older message opened late
+    this.patchDay({ groups: [s, ...others].slice(0, MAX_GROUPS) });
+    this.pushAlert(`group:${s.name}:${s.at}`, 'info', `Nouvelles de « ${s.name} » : ${s.place.label}${s.next ? `, ensuite ${s.next.label} vers ${formatHM(s.next.at)}` : ''}.`);
+  }
+
+  forgetGroup(name: string): void {
+    this.patchDay({ groups: this.state.persisted.day.groups.filter((g) => g.name !== name) });
+  }
+
+  offerMeeting(m: MeetingProposal | null): void {
+    if (!m) return;
+    if (m.dest !== this.def.id) {
+      this.pushAlert(`meet-other:${m.from}`, 'warn', `Rendez-vous de « ${m.from} » pour un autre parc : ignoré.`);
+      return;
+    }
+    this.set({ pendingMeeting: m });
+  }
+
+  answerMeeting(accept: boolean): void {
+    const m = this.state.pendingMeeting;
+    this.set({ pendingMeeting: null });
+    if (accept && m) this.setMeeting({ place: m.place, at: m.at, minutes: m.minutes, with: m.from });
+  }
+
+  /** Puts a meeting in our plan (one at a time). False when it is in the past, too far or too long. */
+  setMeeting(m: Meeting): boolean {
+    const now = this.state.now;
+    if (m.at < now + 5 * MINUTE || m.at > now + 16 * 60 * MINUTE || !Number.isInteger(m.minutes) || m.minutes < MEET_MIN_DURATION || m.minutes > MEET_MAX_DURATION) return false;
+    const label = cleanLabel(m.place.label, PLACE_LABEL_MAX);
+    if (!label) return false;
+    const withName = m.with === null ? null : cleanGroupName(m.with) || null;
+    this.patchDay({ meeting: { place: { ...m.place, label }, at: m.at, minutes: m.minutes, with: withName } });
+    this.recompute();
+    return true;
+  }
+
+  cancelMeeting(): void {
+    if (!this.state.persisted.day.meeting) return;
+    this.patchDay({ meeting: null });
+    this.recompute();
+  }
+
+  /** The meeting in our plan, to send to the other group. */
+  meetingToSend(): MeetingProposal | null {
+    const m = this.state.persisted.day.meeting;
+    const name = this.state.persisted.settings.groupName;
+    return m && name ? { dest: this.def.id, from: name, place: m.place, at: m.at, minutes: m.minutes } : null;
+  }
+
+  /**
+   * Finishing the visit together: both lists side by side, what is too tall for the smallest of
+   * the whole group, and what would not fit before closing with the kept list. `keep` = ids kept
+   * (all by default).
+   */
+  mergePreview(list: SharedList, size: number, smallest: number | null, keep?: ReadonlySet<string>, withPlan = true): MergePreview | null {
+    const { persisted, catalog } = this.state;
+    const profile = persisted.profile;
+    if (!profile || list.dest !== this.def.id) return null;
+    const mine = new Map(persisted.wishes);
+    const theirs = new Map(list.wishes);
+    const item = (id: string, priority: Priority): MergeItem => ({ id, name: catalog.get(id)?.name ?? id, priority });
+    const onlyTheirs: MergeItem[] = [];
+    const onlyMine: MergeItem[] = [];
+    const both: MergeItem[] = [];
+    const tooTall: MergeItem[] = [];
+    const merged: Array<[string, Priority]> = [];
+    for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
+      const place = catalog.get(id);
+      if (!place) continue;
+      const a = mine.get(id);
+      const b = theirs.get(id);
+      const priority: Priority = a === 'must' || b === 'must' ? 'must' : 'nice';
+      const it = item(id, priority);
+      if (place.kind === 'ride' && smallest !== null && place.minHeightCm > smallest) {
+        tooTall.push(it);
+        continue;
+      }
+      (a && b ? both : a ? onlyMine : onlyTheirs).push(it);
+      if (!keep || keep.has(id)) merged.push([id, priority]);
+    }
+    const input = withPlan ? this.planInputNow({ wishes: merged, profile: { ...profile, size, smallestHeightCm: smallest } }) : null;
+    const plan = input ? computePlan({ ...input, network: this.network() }) : null;
+    const wontFit = (plan?.unplanned ?? []).filter((u) => u.reason === 'time' && merged.some(([id]) => id === u.id)).map((u) => item(u.id, merged.find(([id]) => id === u.id)![1]));
+    const byName = (a: MergeItem, b: MergeItem) => a.name.localeCompare(b.name, 'fr');
+    return { onlyTheirs: onlyTheirs.sort(byName), onlyMine: onlyMine.sort(byName), both: both.sort(byName), tooTall: tooTall.sort(byName), wontFit };
+  }
+
+  /** One group, one list: the kept attractions, the whole group's size and smallest height. */
+  applyMerge(list: SharedList, size: number, smallest: number | null, keep: ReadonlySet<string>): boolean {
+    const preview = this.mergePreview(list, size, smallest, keep);
+    const profile = this.state.persisted.profile;
+    if (!preview || !profile || !Number.isInteger(size) || size < 1 || size > 30) return false;
+    const kept = [...preview.both, ...preview.onlyMine, ...preview.onlyTheirs].filter((it) => keep.has(it.id));
+    const repeats: Record<string, number> = { ...this.state.persisted.repeats };
+    for (const [id, n] of Object.entries(list.repeats)) if (keep.has(id) && Number.isInteger(n) && n >= 2 && n <= MAX_REPEATS) repeats[id] = Math.max(repeats[id] ?? 1, n);
+    for (const id of Object.keys(repeats)) if (!keep.has(id)) delete repeats[id];
+    this.set({ pendingShare: null });
+    this.persist({ wishes: kept.map((it) => [it.id, it.priority] as const), repeats, profile: { ...profile, size, smallestHeightCm: smallest } });
+    this.recompute();
+    this.pushAlert(`merge:${this.state.now}`, 'info', `Listes réunies : ${kept.length} attraction${kept.length > 1 ? 's' : ''} pour les ${size} personnes du groupe.`);
+    return true;
   }
 
   cancelEscape(): void {
@@ -1418,7 +1648,8 @@ export class AppStore {
 
   /** Asks the map to open on a place or service point (null: done). */
   setMapFocus(id: string | null): void {
-    if (id !== null && !this.state.catalog.has(id) && !this.state.pois.some((p) => p.id === id)) return;
+    const group = id?.startsWith('grp:') && this.state.persisted.day.groups.some((g) => `grp:${g.name}` === id);
+    if (id !== null && !group && !this.state.catalog.has(id) && !this.state.pois.some((p) => p.id === id)) return;
     this.set({ mapFocus: id });
   }
 

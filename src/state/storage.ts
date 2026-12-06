@@ -1,3 +1,4 @@
+import { MAX_GROUPS, cleanGroupName, parseStoredMeeting, parseStoredStatus, type GroupStatus, type Meeting } from '../data/groups';
 import { parkDateKey } from '../domain/time';
 import type {
   EasyAccessReservation,
@@ -70,6 +71,10 @@ export interface DayProgress {
   readonly later: Readonly<Record<string, number>>;
   /** Day log (« Carnet du jour »): what was done, when, with the wait and walk then planned. */
   readonly log: readonly LogEntry[];
+  /** Where the other groups said they were (latest message of each). */
+  readonly groups: readonly GroupStatus[];
+  /** Meeting set in our plan, if any. */
+  readonly meeting: Meeting | null;
 }
 
 export type PauseKind = 'toilets' | 'food' | 'pause';
@@ -147,6 +152,8 @@ export interface Settings {
   readonly useGps: boolean;
   /** Vibration and system notification for reminders (app open), opted in by the visitor. */
   readonly reminders: boolean;
+  /** Our group's name in messages to the other groups (« les parents »), '' until set. */
+  readonly groupName: string;
 }
 
 export interface PersistedState {
@@ -181,7 +188,7 @@ export const DEFAULT_PROFILE: GroupProfile = {
 };
 
 export function emptyDay(now: number): DayProgress {
-  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, openPause: null, escape: null, later: {}, log: [] };
+  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, openPause: null, escape: null, later: {}, log: [], groups: [], meeting: null };
 }
 
 export function defaultState(now: number): PersistedState {
@@ -192,7 +199,7 @@ export function defaultState(now: number): PersistedState {
     repeats: {},
     corrections: {},
     day: emptyDay(now),
-    settings: { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false },
+    settings: { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false, groupName: '' },
     lastLive: null,
     saved: {},
     custom: [],
@@ -483,6 +490,8 @@ function parseDay(v: unknown, now: number): DayProgress {
     escape: parseEscape(v.escape),
     later: parseEpochMap(v.later),
     log: parseLog(v.log),
+    groups: (arr(v.groups, MAX_GROUPS) ?? []).map(parseStoredStatus).filter((g): g is GroupStatus => g !== null),
+    meeting: parseStoredMeeting(v.meeting),
   };
 }
 
@@ -536,7 +545,7 @@ function parseCorrections(v: unknown): Record<string, WaitCorrection> {
 }
 
 function parseSettings(v: unknown): Settings {
-  const d: Settings = { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false };
+  const d: Settings = { destination: DEFAULT_DESTINATION, source: 'auto', demoClock: null, useGps: false, reminders: false, groupName: '' };
   if (!isRecord(v)) return d;
   let demoClock: DemoClock | null = null;
   if (isRecord(v.demoClock)) {
@@ -550,6 +559,7 @@ function parseSettings(v: unknown): Settings {
     source: oneOf(v.source, ['auto', 'demo'] as const) ?? 'auto',
     demoClock,
     useGps: bool(v.useGps) ?? false,
+    groupName: typeof v.groupName === 'string' && cleanGroupName(v.groupName) === v.groupName ? v.groupName : '',
     reminders: bool(v.reminders) ?? false,
   };
 }

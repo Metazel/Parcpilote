@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.19.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.20.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -25,6 +25,9 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
 | Les grands veulent une attraction interdite aux petits | Groupe → « Des plus grands peuvent faire certaines attractions sans les petits » et leur taille. Ces attractions restent dans Ma liste (« Escapade des grands ») sans entrer dans le plan du groupe. Maintenant → **« Escapade des grands »** : les attractions possibles avec le temps aller-retour (celles de la liste d'abord, le bon moment signalé quand la famille fait une attraction douce), puis l'heure de retour et le **lieu de rendez-vous** pris dans le plan du groupe ; « Ils sont revenus ! » ajoute un tampon « (les grands) » au carnet. |
 | La liste est faite et il reste du temps | Maintenant → **« Votre liste est faite : il reste 1 h 40 »** avant la fermeture ou avant le spectacle choisi pour la fin de journée (le retour à temps est compté). « Presque personne à… » pour les attractions à 5 min d'attente ou moins, choix du type à refaire (ou une déjà faite), et les attractions qui tiennent, les plus rapides d'abord ; « On y va » en fait la prochaine étape. |
+| Le groupe se sépare | Maintenant → **« Groupes séparés »** : « Dire où on est » envoie par message le nom du groupe, le lieu (prochaine étape, dernière étape, lieu proche ou position GPS si on la choisit) et l'étape suivante ; le téléphone qui ouvre le lien affiche « les ados : Big Thunder Mountain, il y a 10 min », sur la carte aussi. Pour une position en direct, la messagerie de la famille (partage de position) fait déjà très bien. |
+| Se retrouver | **« Proposer un rendez-vous »** : lieu, heure, temps ensemble ; le rendez-vous entre dans le plan comme un spectacle (on y est à l'heure, la marche est comptée) et s'envoie à l'autre groupe, dont le téléphone demande avant de l'ajouter. |
+| Finir la visite ensemble | L'autre groupe envoie sa liste ; en ouvrant le lien, **« Finir la visite ensemble »** montre ce qu'il faut arbitrer : ce que les deux veulent (la priorité la plus haute gagne), ce qui n'est que dans une liste, ce qui devient trop grand pour le plus petit (escapade des grands possible) et ce qui ne tiendrait plus avant la fermeture. Une seule liste, nombre de personnes et taille du plus petit mis à jour. |
 | Faire découvrir l'application | Aide et avis → **« Envoyer le lien de ParcPilote »** : le lien et la façon de l'installer, par le partage du téléphone ; ni liste ni réglages. |
 | Patienter dans la file | **« Jeux »** (en haut de l'écran, ou « Jouer en attendant » sur le billet quand l'attente dépasse 10 min) : quatre jeux, tous disponibles dans tous les parcs, celui du parc en tête. **La tour de blocs** (château, cristal, bois ou donjon selon le parc ; un seul bouton, trois vitesses), **Défends le village** (légions romaines contre village gaulois, tour par tour, en tête au Parc Astérix), **L'enquête du reporter** (indices et suspects, en tête au Parc Spirou), **Qui est-ce ? Histoire de France** (16 grandes figures, en tête au Puy du Fou). **À plusieurs, en famille** : **Qui suis-je ?** (téléphone sur le front ; animaux, métiers, fête foraine, histoire), **Cherche et trouve** (défis d'observation pour les petits), **Le petit bac du parc**, **Ni oui ni non**. Hors ligne, rien n'est envoyé, records gardés sur le téléphone, jouables au clavier et au lecteur d'écran. |
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
@@ -107,6 +110,7 @@ e2e/        recette navigateur (Playwright)
 - Requêtes anonymes : sans cookies, sans référent, sans cache HTTP.
 - Géolocalisation optionnelle, traitée uniquement sur l'appareil ; signalements locaux. Le serveur de tuiles voit la zone de carte affichée (inhérent à toute carte en ligne), jamais la position GPS.
 - Lien de liste partagée : tout est après « # » (jamais envoyé au site), seuls le parc et des identifiants d'attraction y figurent ; le téléphone qui le reçoit le valide entièrement (parc connu, identifiants sûrs, 150 au plus, priorités et répétitions bornées), le retire aussitôt de l'adresse et ne change rien sans l'accord du visiteur.
+- Messages entre groupes (`#groupe=`, `#rdv=`) : rien d'automatique, chaque message est envoyé par une personne via les applications du téléphone. Le téléphone qui le reçoit le valide entièrement (parc connu, nom limité à des lettres et chiffres, 24 caractères, lieu de 60 caractères sans balisage, position à moins de 5 km du parc, message de moins de 12 h, identifiants sûrs), le retire aussitôt de l'adresse ; un rendez-vous n'entre dans le plan qu'après accord. Position GPS seulement sur choix explicite, arrondie à 10 m.
 - Notifications : permission demandée seulement quand le visiteur active les rappels.
 - Fiches d'attraction : précisions de la famille et tailles du flux gardées sur le téléphone (clés `parcpilote:fiches` et `parcpilote:fiches-flux`), validées à la relecture (types connus, tailles de 60 à 210 cm, âge de 0 à 18 ans, 400 attractions par parc au plus), effacées par « Effacer toutes mes données ». Requêtes du flux limitées à 3 à la fois et arrêtées après 10 échecs.
 - Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
@@ -121,9 +125,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 244 tests unitaires, `npm audit` |
+| `verify` | types, lint, 254 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 69 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 72 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -171,6 +175,7 @@ Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s 
 - Escapade des grands : l'âge minimum pour faire une attraction sans adulte dépend du parc ; l'application le rappelle sans le vérifier.
 - Plan prévisionnel : attentes typiques selon l'heure (et l'intensité de l'attraction quand la liste la connaît, à Disneyland Paris), pas une prévision de fréquentation du jour ; séances de spectacles inconnues avant le jour même, sauf pour Disneyland Paris (journée type de la démo).
 - Rappels seulement application ouverte ou en arrière-plan : une application fermée ne peut être prévenue que par un serveur d'envoi (push), écarté par choix de sécurité et de frugalité. Pas de partage communautaire des signalements : phase 2 avec la collecte d'historique.
+- Groupes : pas de suivi en direct (il faudrait un serveur) ; un message « où on est » vieillit, son âge est affiché. Un seul rendez-vous à la fois.
 - Lien de liste : il transmet le parc et les attractions choisies, pas les attractions ajoutées à la main, ni le groupe, ni les repas, ni la journée en cours.
 
 Application indépendante, non affiliée aux parcs proposés.

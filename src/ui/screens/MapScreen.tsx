@@ -5,6 +5,18 @@ import { MapView, type MapLine, type MapMarker, type MapStop } from '../componen
 import { useAppState, useStore } from '../context';
 import { POI_LABEL, SERVICE_LABEL, liveLabel, minutes, parkShort, stepTitle, waitBand, whereLabel } from '../format';
 import { ExternalLink } from '../components/ExternalLink';
+import { ago } from '../components/Groups';
+import type { GroupStatus } from '../../data/groups';
+import { formatHM } from '../../domain/time';
+
+interface GroupPoint {
+  readonly id: string;
+  readonly name: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly park: string;
+  readonly group: GroupStatus;
+}
 
 type Layer = 'rides' | 'shows' | PoiKind;
 type NearbyKind = 'ride' | PoiKind;
@@ -57,7 +69,7 @@ interface Leg {
 export function MapScreen({ report }: { report: (id: string) => void }) {
   const store = useStore();
   const state = useAppState();
-  const { catalog, snapshot, plan, persisted, pois, graph, gps, gpsAccuracyM, osm, resort } = state;
+  const { catalog, snapshot, plan, persisted, pois, graph, gps, gpsAccuracyM, osm, resort, now } = state;
   const [layersOn, setLayersOn] = useState<ReadonlySet<Layer>>(new Set<Layer>(['rides', 'shows', 'food', 'picnic', 'toilets']));
   // Opened from « Un besoin ? »: start on the route to that place.
   const [selected, setSelected] = useState<string | null>(state.mapFocus);
@@ -76,7 +88,12 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
 
   const places = useMemo(() => [...catalog.values()], [catalog]);
   const poiById = useMemo(() => new Map(pois.map((p) => [p.id, p])), [pois]);
-  const findPoint = (id: string): (Place | Poi) | undefined => catalog.get(id) ?? poiById.get(id);
+  // Other groups, where their last message put them.
+  const groupPoints = useMemo(
+    () => new Map(persisted.day.groups.map((g) => [`grp:${g.name}`, { id: `grp:${g.name}`, name: `« ${g.name} »`, lat: g.place.lat, lon: g.place.lon, park: here.park, group: g }])),
+    [persisted.day.groups, here.park],
+  );
+  const findPoint = (id: string): (Place | Poi | GroupPoint) | undefined => catalog.get(id) ?? poiById.get(id) ?? groupPoints.get(id);
 
   // Today's circuit: current position, then every step that moves the group.
   const legs: Leg[] = useMemo(() => {
@@ -112,11 +129,12 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         out.push({ id: p.id, lat: p.lat, lon: p.lon, radius: 6, className: 'mk mk-show' });
       }
     }
+    for (const g of groupPoints.values()) out.push({ id: g.id, lat: g.lat, lon: g.lon, radius: 9, className: 'mk mk-group' });
     for (const poi of pois) {
       if (layersOn.has(poi.kind)) out.push({ id: poi.id, lat: poi.lat, lon: poi.lon, radius: poi.service === 'table' ? 7 : 5, className: `mk mk-${poi.kind}${poi.service === 'table' ? ' mk-table' : ''}` });
     }
     return out;
-  }, [places, pois, layersOn, snapshot, persisted.wishes]);
+  }, [places, pois, layersOn, snapshot, persisted.wishes, groupPoints]);
 
   const fallbackNetwork = useCallback(() => graph?.segments() ?? [], [graph]);
 
@@ -216,7 +234,21 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         {osm.status === 'ok' ? 'Trajets calculés sur les allées OpenStreetMap.' : osm.status === 'loading' ? 'Chargement des allées…' : 'Allées non disponibles : trajets estimés à vol d’oiseau.'}
       </p>
 
-      {sel && (
+      {sel && 'group' in sel && (
+        <section class="panel" aria-live="polite" aria-labelledby="sel-title">
+          <h2 id="sel-title">{sel.name}</h2>
+          <p class="muted">
+            {sel.group.place.label}, {ago(sel.group.at, now)} (message de {formatHM(sel.group.at)}).
+            {sel.group.next && ` Ensuite : ${sel.group.next.label} vers ${formatHM(sel.group.next.at)}.`}
+          </p>
+          {focusId === sel.id && focusRoute && <p>À pied depuis votre position : {describe(focusRoute, focusMin)}.</p>}
+          <button class="btn btn-small" type="button" onClick={() => showRoute(sel.id)}>
+            Itinéraire depuis ma position
+          </button>
+        </section>
+      )}
+
+      {sel && !('group' in sel) && (
         <section class="panel" aria-live="polite" aria-labelledby="sel-title">
           <h2 id="sel-title">{sel.name}</h2>
           <p class="muted">

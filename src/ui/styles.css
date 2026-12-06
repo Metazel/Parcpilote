@@ -3290,3 +3290,72 @@ textarea {
 .free-time .btn {
   white-space: nowrap;
 }
+
+/* ---- split groups: news, meeting, finishing together ----------------------- */
+
+.mk-group {
+  fill: var(--brass);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.groups-list {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.groups-list li {
+  padding: 10px 12px;
+  border-radius: var(--r-surface);
+  background: var(--surface-2);
+}
+
+.groups-list p {
+  margin: 0 0 6px;
+}
+
+.groups .stale {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.groups .meeting {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-left: 6px solid var(--brass);
+  border-radius: var(--r-surface);
+  background: var(--surface-2);
+}
+
+.group-form {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.merge {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.merge h3 {
+  margin: 0;
+}
+
+.merge-group {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-surface);
+}
+
+.merge-group legend {
+  font-weight: 700;
+  padding: 0 4px;
+}
