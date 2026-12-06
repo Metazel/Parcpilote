@@ -21,4 +21,4 @@ export function useAppState(): AppState {
   return state;
 }
 
-export type Tab = 'now' | 'plan' | 'list' | 'map' | 'profile' | 'about';
+export type Tab = 'now' | 'plan' | 'list' | 'map' | 'profile' | 'about' | 'games';

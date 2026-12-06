@@ -1,4 +1,4 @@
-import type { ComponentType } from 'preact';
+import type { ComponentType, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatHM } from '../domain/time';
 import type { AppState } from '../state/store';
@@ -84,6 +84,17 @@ function useReminders(enabled: boolean) {
   }, [alerts, enabled]);
 }
 
+/** The games are a separate download, fetched the first time they are opened. */
+function LazyGames(props: { destId: string; parkName: string }) {
+  const [Screen, setScreen] = useState<((p: { destId: string; parkName: string }) => JSX.Element) | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    import('../games/GamesScreen').then((m) => setScreen(() => m.default)).catch(() => setFailed(true));
+  }, []);
+  if (Screen) return <Screen {...props} />;
+  return <p role="status">{failed ? 'Jeux indisponibles hors connexion tant qu’ils n’ont pas été ouverts une première fois.' : 'Chargement des jeux…'}</p>;
+}
+
 function useGps(enabled: boolean) {
   const store = useStore();
   useEffect(() => {
@@ -127,7 +138,7 @@ export function App() {
   useShareLink();
 
   const onboarding = state.persisted.profile === null;
-  const viewLabel = tab === 'about' ? 'Aide et avis' : onboarding ? 'Votre groupe' : (TABS.find((t) => t.id === tab)?.label ?? '');
+  const viewLabel = tab === 'games' ? 'Jeux' : tab === 'about' ? 'Aide et avis' : onboarding ? 'Votre groupe' : (TABS.find((t) => t.id === tab)?.label ?? '');
 
   useEffect(() => {
     if (firstRender.current) {
@@ -155,13 +166,20 @@ export function App() {
           ParcPilote
         </span>
         <div class="topbar-end">
+          {!onboarding && (
+            <button class="btn btn-small btn-quiet help-link" type="button" aria-current={tab === 'games' ? 'page' : undefined} onClick={() => setTab('games')}>
+              Jeux
+            </button>
+          )}
           <button class="btn btn-small btn-quiet help-link" type="button" aria-current={tab === 'about' ? 'page' : undefined} onClick={() => setTab('about')}>
             Aide et avis
           </button>
         </div>
-        <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`}>
-          <StatusLine />
-        </ParkBanner>
+        {tab !== 'games' && (
+          <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`}>
+            <StatusLine />
+          </ParkBanner>
+        )}
       </header>
       {!onboarding && (
         <nav class="tabbar" id="navigation" aria-label="Navigation principale">
@@ -186,7 +204,9 @@ export function App() {
         {!onboarding && <Alerts />}
         <ShareOffer />
         {!onboarding && <Celebration />}
-        {tab === 'about' ? (
+        {tab === 'games' && !onboarding ? (
+          <LazyGames destId={state.resort.def.id} parkName={state.resort.def.name} />
+        ) : tab === 'about' ? (
           <AboutScreen go={setTab} onboarding={onboarding} />
         ) : onboarding ? (
           <ProfileScreen onboarding onDone={() => setTab('list')} />
