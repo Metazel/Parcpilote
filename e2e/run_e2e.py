@@ -760,9 +760,16 @@ def run_share(browser: Browser) -> None:
 
     ctx, page, errors = new_page(browser, permissions=["notifications"])
 
-    @scenario("Rappels : choix du visiteur, gardé après rechargement")
+    @scenario("Rappels gardés après rechargement ; animation du parc rejouable")
     def reminders():
         onboard(page, child_cm=None, budget=0)
+        # The park scene can be replayed at will (keyboard included), without any error.
+        replay = page.get_by_role("button", name="Rejouer l’animation de Disneyland Paris")
+        expect(replay).to_be_visible()
+        replay.focus()
+        page.keyboard.press("Enter")
+        assert page.locator(".park-scene animateMotion, .park-scene animate").count() > 5
+        assert not [e for e in errors if "pageerror" in e], errors
         tab(page, "Groupe")
         box = page.get_by_label("Vibrer et notifier quand il est temps de partir")
         expect(box).not_to_be_checked()

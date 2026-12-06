@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.14.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.15.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -50,7 +50,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 ## Habillage et accessibilité
 
 - **Le billet** : la prochaine étape se présente comme un billet d'attraction (bandeau à la couleur du parc, perforation, chiffres en grand). Le reste de l'interface reste sobre ; les couleurs des parcs ne servent qu'à structurer (bandeau, tracé du plan, repères de zone).
-- **Le parc visité en tête d'écran** : un bandeau à son ciel et à son effigie, dessin original de ce que le lieu évoque (château de conte, hutte gauloise, montgolfière, cristal futuriste, forêt, grand huit, lac et montagnes, grande roue, phare et palmier, donjon, bulle de bande dessinée). Aucun logo, mascotte ni personnage des parcs n'est reproduit : ils appartiennent à leurs propriétaires. L'effigie s'anime à l'arrivée sur le parc puis s'arrête (moins de 5 secondes).
+- **Le parc visité en tête d'écran** : une scène illustrée de ce que le lieu évoque (château de princesse sous un feu d'artifice, village gaulois traversé par un grand huit en bois, maisons à colombages au pied d'un hyper coaster, pavillons de cristal, tour de chute en forêt, looping de fête foraine, lac sous les Alpes, grande roue au couchant, village blanc et phare, château fort et arène, champs de lavande). Dessins originaux : aucun logo, mascotte, personnage ni attraction précise des parcs n'est reproduit. La scène s'anime à l'arrivée (moins de 5 secondes, sauf si l'appareil demande moins d'animations) et se rejoue à volonté avec le bouton ▶ (« Rejouer l'animation »).
 - **La fête foraine** : un pictogramme par type d'étape (grande roue pour les attractions, étoile pour les spectacles, éclair pour Premier Access, billet pour la Carte Facilité, couverts pour les repas) sur le billet et le tracé du plan, l'intensité des attractions (douce, familiale, sensations) en couleur et en toutes lettres, « Incontournable » en jaune comme le bouton principal.
 - **Le carnet du jour** : chaque attraction ou spectacle fait laisse un tampon daté (encre à la couleur du type d'étape, légère inclinaison fixe), des cases vides montrent ce qui reste au programme. Le tampon s'imprime avec une gerbe de confettis quand on touche « Attraction faite », et le billet suivant glisse en place (le focus clavier le suit).
 - **Les exploits du jour** : premier tampon, lève-tôt, en rythme (5), infatigable (10), aux premières loges (2 spectacles), mission accomplie (tous les incontournables), deux parcs. Une médaille et des confettis saluent chaque exploit quelques secondes au-dessus des onglets (message annoncé aux lecteurs d'écran). Toutes les animations sont coupées si l'appareil le demande.
@@ -115,7 +115,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 196 tests unitaires, `npm audit` |
+| `verify` | types, lint, 197 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 58 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
