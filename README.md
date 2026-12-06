@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.18.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.19.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -24,6 +24,8 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
 | Les grands veulent une attraction interdite aux petits | Groupe → « Des plus grands peuvent faire certaines attractions sans les petits » et leur taille. Ces attractions restent dans Ma liste (« Escapade des grands ») sans entrer dans le plan du groupe. Maintenant → **« Escapade des grands »** : les attractions possibles avec le temps aller-retour (celles de la liste d'abord, le bon moment signalé quand la famille fait une attraction douce), puis l'heure de retour et le **lieu de rendez-vous** pris dans le plan du groupe ; « Ils sont revenus ! » ajoute un tampon « (les grands) » au carnet. |
+| La liste est faite et il reste du temps | Maintenant → **« Votre liste est faite : il reste 1 h 40 »** avant la fermeture ou avant le spectacle choisi pour la fin de journée (le retour à temps est compté). « Presque personne à… » pour les attractions à 5 min d'attente ou moins, choix du type à refaire (ou une déjà faite), et les attractions qui tiennent, les plus rapides d'abord ; « On y va » en fait la prochaine étape. |
+| Faire découvrir l'application | Aide et avis → **« Envoyer le lien de ParcPilote »** : le lien et la façon de l'installer, par le partage du téléphone ; ni liste ni réglages. |
 | Patienter dans la file | **« Jeux »** (en haut de l'écran, ou « Jouer en attendant » sur le billet quand l'attente dépasse 10 min) : quatre jeux, tous disponibles dans tous les parcs, celui du parc en tête. **La tour de blocs** (château, cristal, bois ou donjon selon le parc ; un seul bouton, trois vitesses), **Défends le village** (légions romaines contre village gaulois, tour par tour, en tête au Parc Astérix), **L'enquête du reporter** (indices et suspects, en tête au Parc Spirou), **Qui est-ce ? Histoire de France** (16 grandes figures, en tête au Puy du Fou). **À plusieurs, en famille** : **Qui suis-je ?** (téléphone sur le front ; animaux, métiers, fête foraine, histoire), **Cherche et trouve** (défis d'observation pour les petits), **Le petit bac du parc**, **Ni oui ni non**. Hors ligne, rien n'est envoyé, records gardés sur le téléphone, jouables au clavier et au lecteur d'écran. |
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
 | Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **Pause sans durée** (toilettes, repas qui s'éternise, enfant fatigué) : « On y va : mettre la visite en pause », puis **« On a fini ! »** : le plan est recalculé et l'application dit ce qui ne tient plus dans la journée (en alerte s'il s'agit d'un incontournable) ; une pause repas compte le repas comme pris. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
@@ -119,9 +121,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 239 tests unitaires, `npm audit` |
+| `verify` | types, lint, 244 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 67 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 69 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

@@ -801,6 +801,53 @@ def run_share(browser: Browser) -> None:
     ctx.close()
 
 
+def run_free_time(browser: Browser) -> None:
+    """0.19.0 : temps libre une fois la liste faite, et lien pour faire découvrir l'application."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Liste faite avant la fermeture : temps restant, type à refaire, « On y va » (RGAA)")
+    def free_time():
+        page.clock.set_fixed_time(datetime(2026, 10, 22, 16, 0, tzinfo=PARIS))
+        onboard(page, child_cm=110, budget=0)
+        set_priority(page, "Buzz Lightyear Laser Blast", "Incontournable")
+        tab(page, "Maintenant")
+        expect(page.locator("#next-title")).to_have_text("Buzz Lightyear Laser Blast")
+        page.get_by_role("button", name="Attraction faite").click()
+        panel = page.get_by_role("region", name=re.compile("^Votre liste est faite : il reste"))
+        expect(panel).to_be_visible()
+        expect(panel).to_contain_text("avant la fermeture")
+        check_axe(page, "temps libre")
+        panel.get_by_label("Refaire quel type d’attraction ?").select_option(label="Une déjà faite aujourd’hui")
+        options = panel.get_by_role("list", name="Attractions qui tiennent dans le temps restant")
+        expect(options).to_contain_text("Buzz Lightyear Laser Blast")
+        options.get_by_role("button", name="On y va : Buzz Lightyear Laser Blast").click()
+        expect(page.locator("#next-title")).to_have_text("Buzz Lightyear Laser Blast (2e fois)")
+        expect(page.get_by_role("region", name=re.compile("^Votre liste est faite"))).to_have_count(0)
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    @scenario("Faire découvrir ParcPilote : lien d'installation sans la liste")
+    def invite():
+        page.get_by_role("button", name="Aide et avis").click()
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.get_by_role("button", name="Envoyer le lien de ParcPilote").click()
+        expect(page.locator("#invite-status")).not_to_be_empty()
+        text = page.evaluate("navigator.clipboard.readText()")
+        assert URL.split("#")[0].split("?")[0] in text and "#" not in text and "liste=" not in text, text
+        assert "Sur l’écran d’accueil" in text, text
+
+    free_time()
+    invite()
+    ctx.close()
+
+
 def run_facts(browser: Browser) -> None:
     """0.18.0 : type, tailles et âge des attractions dans Ma liste, précisés par la famille."""
     axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
@@ -1613,7 +1660,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_free_time, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

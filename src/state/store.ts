@@ -1,7 +1,7 @@
 import { seedCatalog } from '../data/catalog';
 import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
 import { refLayer } from '../data/rideRef';
-import { enrichCatalog, factsOf, type FactsPart } from '../domain/rideFacts';
+import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
 import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
@@ -16,7 +16,7 @@ import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Op
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
-import { MAX_REPEATS, type PlanInput, computePlan, entrancesOf, wantedRides } from '../domain/planner';
+import { MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
@@ -152,6 +152,26 @@ const OFFLINE_MAX_AGE_MS = 90 * MINUTE;
 const STALE_AFTER_MS = 20 * MINUTE;
 const CLOSED_REPORT_MS = 30 * MINUTE;
 const DEMO_BREAKDOWN_MS = 45 * MINUTE;
+/** Below this, free time is not worth offering. */
+export const FREE_TIME_MIN = 20;
+
+export interface FreeOption {
+  readonly ride: Attraction;
+  readonly walkMin: number;
+  readonly waitMin: number;
+  /** Walk there, wait, ride, and walk on to the next fixed step if any. */
+  readonly totalMin: number;
+  readonly type: RideType | null;
+  /** Already ridden today. */
+  readonly again: boolean;
+}
+
+export interface FreeTime {
+  readonly minutes: number;
+  /** What bounds the free time: closing, or a step at a set time (show, table). */
+  readonly until: { readonly kind: 'close' | 'step'; readonly name: string | null; readonly at: number };
+  readonly options: readonly FreeOption[];
+}
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
 
@@ -1052,6 +1072,67 @@ export class AppStore {
     const entry: LogEntry = { id: e.rideId, kind: 'ride', name: `${e.name} (les grands)`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, e.waitMin), walkMin: Math.min(240, e.walkMin), park: safeId(this.state.catalog.get(e.rideId)?.park) };
     this.patchDay({ escape: null, log: [...this.state.persisted.day.log, entry].slice(-LOG_MAX) });
     this.pushAlert(`escape-end:${e.since}`, 'info', `Les grands sont de retour de ${e.name} : le groupe repart ensemble.`);
+  }
+
+  /**
+   * The list is done and time is left: how long until the park closes or the next fixed step
+   * (the show picked for the evening, a booked table), and the rides that fit in between,
+   * quickest first. Null while rides of the list remain to do.
+   */
+  freeTime(): FreeTime | null {
+    const { plan, persisted, catalog, now } = this.state;
+    const snapshot = this.effectiveSnapshot();
+    const profile = persisted.profile;
+    if (!plan || !snapshot || !profile || persisted.wishes.length === 0) return null;
+    if (plan.steps.some((st) => st.kind === 'ride' || st.kind === 'pa' || st.kind === 'easy-book')) return null;
+    const here = this.currentPosition();
+    const hours = snapshot.hours[here.park] ?? Object.values(snapshot.hours)[0];
+    if (!hours || now < hours.open || now >= hours.close) return null;
+    // The next step with a set time (the fireworks, a table) bounds the free time, else closing.
+    const fixed = plan.steps.find((st) => st.latestDepartAt !== null && st.startAt > now);
+    const until = fixed ? { kind: 'step' as const, name: fixed.name, at: fixed.latestDepartAt!, position: fixed.position } : { kind: 'close' as const, name: null, at: hours.close, position: null };
+    const minutes = Math.floor((until.at - now) / MINUTE);
+    if (minutes < FREE_TIME_MIN) return null;
+    const opts = { pace: profile.pace, stroller: profile.stroller };
+    const entrances = entrancesOf(snapshot);
+    const doneCounts = new Map<string, number>();
+    for (const id of persisted.day.done) doneCounts.set(id, (doneCounts.get(id) ?? 0) + 1);
+    const options: FreeOption[] = [];
+    for (const place of catalog.values()) {
+      if (place.kind !== 'ride' || !heightAllowed(place, profile) || place.park !== here.park) continue;
+      const live = snapshot.attractions[place.id];
+      if (!live || live.status !== 'OPERATING' || live.standby === null) continue;
+      const walkMin = Math.round(this.walkMinutesTo(place));
+      // Back in time for the fixed step: count the walk from the ride to it.
+      const onward = until.position ? Math.round(walkMinutes(place, until.position, opts, this.network(), entrances)) : 0;
+      const totalMin = walkMin + live.standby + place.durationMin + onward;
+      if (totalMin > minutes) continue;
+      options.push({ ride: place, walkMin, waitMin: live.standby, totalMin, type: factsOf(place)?.type ?? null, again: (doneCounts.get(place.id) ?? 0) > 0 });
+    }
+    options.sort((a, b) => a.waitMin + a.walkMin - (b.waitMin + b.walkMin));
+    return { minutes, until: { kind: until.kind, name: until.name, at: until.at }, options };
+  }
+
+  /** « On y va » on a free-time suggestion: one more ride of it, done next. */
+  fillWith(rideId: string): void {
+    const place = this.state.catalog.get(rideId);
+    if (place?.kind !== 'ride') return;
+    const wished = this.state.persisted.wishes.some(([id]) => id === rideId);
+    const done = this.state.persisted.day.done.filter((id) => id === rideId).length;
+    if (!wished) {
+      const wishes = [...this.state.persisted.wishes, [rideId, 'nice'] as [string, Priority]];
+      const repeats = { ...this.state.persisted.repeats };
+      if (done > 0) repeats[rideId] = Math.min(MAX_REPEATS, done + 1);
+      this.persist({ wishes, repeats });
+    } else {
+      const want = Math.max(wantedRides({ repeats: new Map(Object.entries(this.state.persisted.repeats)) }, rideId), done + 1);
+      if (want > MAX_REPEATS) return;
+      const repeats = { ...this.state.persisted.repeats, [rideId]: want };
+      if (want === 1) delete repeats[rideId];
+      this.persist({ repeats });
+    }
+    this.set({ forcedNextId: rideId });
+    this.recompute();
   }
 
   cancelEscape(): void {
