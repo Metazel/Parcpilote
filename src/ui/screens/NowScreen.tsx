@@ -4,6 +4,8 @@ import type { PlanStep } from '../../domain/types';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, QUEUE_LABEL, STEP_LABEL, euros, inMinutes, minutes, parkClass, parkShort, stepTitle, whereLabel } from '../format';
+import { Carnet } from '../components/Carnet';
+import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
 
 interface Props {
@@ -110,6 +112,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
     <section class={`sign ticket ${meal ? 'meal' : parkClass(state.resort.parks, step.position.park)}`} aria-labelledby="next-title">
       <div class="ticket-band">
         <p class="sign-kind">
+          <Glyph kind={step.kind} size={18} />
           Prochaine étape : {meal ? `${MEAL_SLOT_LABEL[meal.slot].toLowerCase()}, ${MEAL_MODE_LABEL[meal.mode].toLowerCase()}` : STEP_LABEL[step.kind].toLowerCase()}
           {step.departAt > now + MINUTE ? `, départ ${inMinutes(step.departAt, now)}` : ''}
         </p>
@@ -479,7 +482,6 @@ export function NowScreen({ go, report }: Props) {
   }
 
   const [first, ...rest] = plan?.steps ?? [];
-  const doneCount = persisted.day.done.length;
   const parkClosed = Object.values(snapshot.hours).every((h) => now >= h.close || now < h.open - 60 * MINUTE);
   const nextDay = parkClosed ? (store.prepDays()[0] ?? null) : null;
 
@@ -550,6 +552,8 @@ export function NowScreen({ go, report }: Props) {
         </section>
       )}
 
+      <Carnet />
+
       {plan && (
         <dl class="summary">
           <div>
@@ -557,10 +561,6 @@ export function NowScreen({ go, report }: Props) {
             <dd class="num">
               {plan.totals.mustPlanned}/{plan.totals.mustTotal}
             </dd>
-          </div>
-          <div>
-            <dt>Faits aujourd'hui</dt>
-            <dd class="num">{doneCount}</dd>
           </div>
           <div>
             <dt>Attente prévue</dt>

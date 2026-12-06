@@ -64,6 +64,22 @@ export interface DayProgress {
   readonly pauseUntil: number | null;
   /** "Plus tard": place id → instant before which it is not planned. */
   readonly later: Readonly<Record<string, number>>;
+  /** Day log (« Carnet du jour »): what was done, when, with the wait and walk then planned. */
+  readonly log: readonly LogEntry[];
+}
+
+export type LogKind = 'ride' | 'show' | 'pa' | 'meal';
+export const LOG_KINDS: readonly LogKind[] = ['ride', 'show', 'pa', 'meal'];
+export const LOG_MAX = 120;
+
+export interface LogEntry {
+  readonly id: string;
+  readonly kind: LogKind;
+  readonly name: string;
+  readonly at: number;
+  /** Estimated minutes, as planned at the time (not measured). */
+  readonly waitMin: number;
+  readonly walkMin: number;
 }
 
 /** A ride or show the visitor added (manual mode, or anything missing from the feed). */
@@ -137,7 +153,7 @@ export const DEFAULT_PROFILE: GroupProfile = {
 };
 
 export function emptyDay(now: number): DayProgress {
-  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, later: {} };
+  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, later: {}, log: [] };
 }
 
 export function defaultState(now: number): PersistedState {
@@ -433,7 +449,23 @@ function parseDay(v: unknown, now: number): DayProgress {
     manualHours: parseWindow(v.manualHours),
     pauseUntil: epoch(v.pauseUntil),
     later: parseEpochMap(v.later),
+    log: parseLog(v.log),
   };
+}
+
+function parseLog(v: unknown): LogEntry[] {
+  const out: LogEntry[] = [];
+  for (const e of arr(v, LOG_MAX) ?? []) {
+    if (!isRecord(e)) continue;
+    const id = safeId(e.id);
+    const kind = oneOf(e.kind, LOG_KINDS);
+    const name = str(e.name, 80);
+    const at = epoch(e.at);
+    const waitMin = int(e.waitMin, 0, 600);
+    const walkMin = int(e.walkMin, 0, 240);
+    if (id && kind && name && at !== null && waitMin !== null && walkMin !== null) out.push({ id, kind, name, at, waitMin, walkMin });
+  }
+  return out;
 }
 
 function parseCorrections(v: unknown): Record<string, WaitCorrection> {

@@ -4,6 +4,7 @@ import type { ParkInfo, PlanStep } from '../../domain/types';
 import type { Forecast, PrepDay } from '../../state/store';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
+import { Glyph } from '../components/Glyph';
 import { ShareButton } from '../components/ShareButton';
 import { listLink, planText } from '../sharePlan';
 import { MEAL_MODE_LABEL, QUEUE_LABEL, REASON_LABEL, STEP_LABEL, minutes, parkClass, stepTitle } from '../format';
@@ -20,7 +21,9 @@ function RouteList({ steps, parks, interactive }: { steps: readonly PlanStep[]; 
         <li key={`${s.kind}:${s.targetId}:${i}`} class={`stop ${s.kind} ${parkClass(parks, s.position.park)}${i === 0 ? ' stop-next' : ''}`}>
           <span class="stop-time">{formatHM(s.kind === 'ride' ? s.arriveAt : s.startAt)}</span>
           <span class="stop-rail" aria-hidden="true">
-            <span class="stop-dot" />
+            <span class="stop-dot">
+              <Glyph kind={s.kind} size={16} />
+            </span>
           </span>
           <div class="stop-body">
             {s.walkMin > 0 && <p class="walk-leg">{minutes(s.walkMin)} de marche</p>}

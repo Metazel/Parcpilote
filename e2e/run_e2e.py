@@ -236,7 +236,12 @@ def run(browser: Browser) -> None:
     def s4():
         page.get_by_role("button", name=re.compile("Attraction faite|Spectacle vu|Repas terminé")).click()
         expect(page.locator("#next-title")).not_to_have_text(state["first"])
-        expect(page.locator(".summary div", has_text="Faits aujourd'hui").locator("dd")).to_have_text("1")
+        # Carnet du jour: one stamp, named after the step just done, announced to screen readers.
+        stamps = page.get_by_role("list", name="Tampons du jour").locator("li.stamp:not(.stamp-slot)")
+        expect(stamps).to_have_count(1)
+        expect(stamps.first).to_contain_text(state["first"])
+        expect(page.locator(".carnet-sum")).to_contain_text("1 attraction")
+        shot(page, "02b-carnet")
 
     @scenario("US5 Plan : arrivée au spectacle avant l'heure, marge comprise")
     def s5():
@@ -691,7 +696,7 @@ def run_share(browser: Browser) -> None:
     ctx, page, errors = new_page(browser, bypass_csp=True, permissions=["clipboard-read", "clipboard-write"])
     ctx.add_init_script(no_sheet)
 
-    @scenario("Partager le plan : message avec les horaires et le lien de la liste")
+    @scenario("Partager le plan, la liste et la journée : horaires, lien de la liste, carnet")
     def share_plan():
         onboard(page, child_cm=None, budget=0)
         set_priority(page, "Peter Pan's Flight", "Incontournable")
@@ -710,6 +715,12 @@ def run_share(browser: Browser) -> None:
         page.get_by_role("button", name="Partager ma liste").click()
         expect(page.locator("#share-list-status")).to_contain_text("Copié")
         assert "Incontournables :\n- Peter Pan's Flight" in page.evaluate("navigator.clipboard.readText()")
+        tab(page, "Maintenant")
+        page.get_by_role("button", name=re.compile("Attraction faite|Spectacle vu")).click()
+        page.get_by_role("button", name="Partager notre journée").click()
+        expect(page.locator("#share-day-status")).to_contain_text("Copié")
+        day = page.evaluate("navigator.clipboard.readText()")
+        assert day.startswith("Notre journée à Disneyland Paris : 1 attraction"), day
 
     share_plan()
     ctx.close()

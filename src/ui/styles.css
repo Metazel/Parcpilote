@@ -191,6 +191,8 @@ body {
 }
 
 body {
+  /* Fairground bunting along the top of the page: the only decoration, scrolls away with it. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 26'%3E%3Cpath d='M0 3Q48 10 96 3' fill='none' stroke='%2377739a' stroke-width='1.2'/%3E%3Cpath d='M4 5.6h16l-8 14z' fill='%23ad1457'/%3E%3Cpath d='M28 8.6h16l-8 14z' fill='%23f2b10f'/%3E%3Cpath d='M52 8.6h16l-8 14z' fill='%235b3cc4'/%3E%3Cpath d='M76 5.6h16l-8 14z' fill='%230a6b62'/%3E%3C/svg%3E") repeat-x 0 0 / 96px 26px, var(--ground);
   font-family: var(--font-text);
   font-size: 100%;
   line-height: 1.5;
@@ -333,7 +335,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding-block: 14px 12px;
+  padding-block: 34px 12px;
 }
 
 .brand {
@@ -856,6 +858,9 @@ fieldset > legend {
 }
 
 .sign-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: var(--fs-s);
   font-weight: 700;
@@ -2176,4 +2181,198 @@ textarea {
 .share-offer:focus {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* ---- kind glyphs on the route ------------------------------------------- */
+
+.glyph {
+  display: block;
+  flex: none;
+}
+
+.stop-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--rail);
+  color: var(--band-ink);
+}
+
+.stop.show .stop-dot {
+  border-radius: 50%;
+}
+
+.stop.meal .stop-dot {
+  border: 0;
+  background: var(--surface);
+  color: var(--rail);
+  box-shadow: inset 0 0 0 2px var(--rail);
+}
+
+.stop-next .stop-dot {
+  width: 30px;
+  height: 30px;
+  margin-top: -3px;
+  background: var(--brass);
+  color: var(--on-brass);
+  border: 0;
+  box-shadow: 0 0 0 3px var(--rail);
+}
+
+.stop-next .stop-dot .glyph {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---- ride intensity ------------------------------------------------------ */
+
+.tag-int::before {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.35em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.05em;
+}
+
+.tag-int-1 {
+  color: var(--ok);
+}
+
+.tag-int-2 {
+  color: var(--route);
+}
+
+.tag-int-3 {
+  color: var(--line-dlp);
+}
+
+/* ---- « Carnet du jour »: the day as a stamp card --------------------------
+   The one playful element: each step done presses a rubber stamp onto the card. */
+
+.carnet-sum {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.stamps {
+  list-style: none;
+  margin: 14px 0 4px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 18px 10px;
+}
+
+.stamp {
+  --ink-c: var(--line-dlp);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.stamp-show {
+  --ink-c: var(--line-2);
+}
+
+.stamp-pa {
+  --ink-c: var(--line-3);
+}
+
+.stamp-ink {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 3px solid var(--ink-c);
+  color: var(--ink-c);
+  background: color-mix(in srgb, var(--ink-c) 9%, var(--surface));
+  transform: rotate(var(--tilt, 0deg));
+}
+
+.stamp-ink::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--ink-c) 70%, transparent);
+}
+
+.stamp-time {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.stamp-name {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.stamp-slot .stamp-ink {
+  border: 2px dashed var(--ctl);
+  background: transparent;
+}
+
+.stamp-slot .stamp-ink::before {
+  content: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stamp-fresh .stamp-ink {
+    animation: stamp-press 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+}
+
+@keyframes stamp-press {
+  0% {
+    opacity: 0;
+    transform: scale(1.9) rotate(calc(var(--tilt, 0deg) - 24deg));
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(var(--tilt, 0deg));
+  }
+  100% {
+    transform: scale(1) rotate(var(--tilt, 0deg));
+  }
+}
+
+/* Columns follow their label (« Incontournable » is the longest), and only break a word on very
+   narrow screens rather than overflowing the frame. */
+.segmented.joined:has(input[value='must']) {
+  grid-auto-columns: auto;
+}
+
+.segmented.joined label {
+  min-width: 0;
+}
+
+.segmented.joined span {
+  overflow-wrap: anywhere;
+}
+
+/* Priority picked: « Incontournable » in brass, like the ticket's main button. */
+.segmented.joined input[value='must']:checked + span {
+  background: var(--brass);
+  color: var(--on-brass);
 }
