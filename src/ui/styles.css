@@ -3258,3 +3258,35 @@ textarea {
 .type-filter select {
   min-height: 44px;
 }
+
+/* ---- free time once the list is done -------------------------------------- */
+
+.free-time {
+  border-left: 6px solid var(--brass);
+}
+
+.free-empty {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.free-empty li,
+.free-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.free-empty li {
+  padding: 10px 12px;
+  border-radius: var(--r-surface);
+  background: var(--surface-2);
+}
+
+.free-time .btn {
+  white-space: nowrap;
+}

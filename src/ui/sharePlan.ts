@@ -51,3 +51,23 @@ export function listLink(persisted: PersistedState, base: string): string | null
   if (!dest || persisted.wishes.length === 0) return null;
   return shareLink(base, { dest, wishes: persisted.wishes, repeats: persisted.repeats });
 }
+
+/** The app's own address, without the visitor's list or anything after « # » or « ? ». */
+export function appLink(href: string): string {
+  try {
+    const u = new URL(href);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'https://metazel.github.io/Parcpilote/';
+    return `${u.origin}${u.pathname.replace(/index\.html$/, '')}`;
+  } catch {
+    return 'https://metazel.github.io/Parcpilote/';
+  }
+}
+
+/** Message to introduce ParcPilote to someone, with how to install it. */
+export function inviteText(link: string): string {
+  return [
+    'ParcPilote : au parc d’attractions, la meilleure prochaine étape pour tout le groupe (attentes en direct, marche, spectacles, repas). Gratuit, sans compte ni publicité.',
+    `Ouvrez ce lien sur votre téléphone : ${link}`,
+    'Pour l’installer : iPhone, bouton Partager puis « Sur l’écran d’accueil » ; Android, menu ⋮ puis « Installer l’application ».',
+  ].join('\n');
+}

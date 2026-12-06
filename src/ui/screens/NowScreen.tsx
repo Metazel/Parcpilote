@@ -6,6 +6,7 @@ import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, QUEUE_LABEL, STEP_LABEL, euros, inMinutes, minutes, parkClass, parkShort, stepTitle, whereLabel } from '../format';
 import { Carnet } from '../components/Carnet';
+import { FreeTimePanel } from '../components/FreeTime';
 import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
 
@@ -550,9 +551,10 @@ export function NowScreen({ go, report }: Props) {
     <div class="now-layout">
       <div class="now-main">
       <PauseBanner />
+      <FreeTimePanel />
       {first ? (
         <NextSign key={`${first.kind}:${first.targetId}:${first.rep}`} step={first} now={now} report={report} go={go} />
-      ) : (
+      ) : store.freeTime() ? null : (
         <div class="empty">
           <h1>{parkClosed ? (state.resort.parks.length > 1 ? 'Les parcs sont fermés' : 'Le parc est fermé') : 'Rien d’autre de faisable'}</h1>
           <p class="muted">

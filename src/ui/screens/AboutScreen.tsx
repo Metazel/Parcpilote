@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 import { formatHM } from '../../domain/time';
 import { ExternalLink } from '../components/ExternalLink';
+import { ShareButton } from '../components/ShareButton';
+import { appLink, inviteText } from '../sharePlan';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { FEEDBACK_KIND_LABEL, FEEDBACK_MAX_CHARS, type FeedbackKind, type TechInfo, buildFeedback, notesLines, techLines } from '../feedback';
@@ -183,6 +185,12 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
         <p class="hint">
           Pas de visite prévue ? Choisissez Disneyland Paris, puis Groupe → Données → « Démonstration » : une journée simulée, avec horloge accélérée et pannes à déclencher.
         </p>
+      </section>
+
+      <section class="panel" aria-labelledby="invite-title">
+        <h2 id="invite-title">Faire découvrir ParcPilote</h2>
+        <p class="hint">Envoyez le lien de l’application à une personne qui va au parc : elle l’ouvre et l’installe depuis son navigateur, rien à télécharger dans un magasin. Votre liste et vos réglages ne sont pas envoyés.</p>
+        <ShareButton id="invite" label="Envoyer le lien de ParcPilote" title="ParcPilote" text={() => inviteText(appLink(location.href))} />
       </section>
 
       <Feedback />
