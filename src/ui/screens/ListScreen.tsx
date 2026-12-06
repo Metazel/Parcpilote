@@ -20,7 +20,9 @@ const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string 
   { value: 'must', label: 'Incontournable' },
 ];
 
-function RideItem({ ride }: { ride: Attraction }) {
+const INTENSITY_LABEL = { 1: 'Douce', 2: 'Familiale', 3: 'Sensations' } as const;
+
+function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
   const store = useStore();
   const { persisted, snapshot } = useAppState();
   const profile = persisted.profile;
@@ -37,6 +39,7 @@ function RideItem({ ride }: { ride: Attraction }) {
       <legend>{ride.name}</legend>
       <div class="item-meta">
         <span class={`wait-pill wait-${band}`}>{liveLabel(live)}</span>
+        {graded && <span class={`tag tag-int tag-int-${ride.intensity}`}>{INTENSITY_LABEL[ride.intensity]}</span>}
         {ride.minHeightCm > 0 && <span class="tag">{ride.minHeightCm} cm min.</span>}
         {ride.singleRider && <span class="tag">Single Rider</span>}
         {ride.premierAccess && <span class="tag">Premier Access</span>}
@@ -352,7 +355,7 @@ export function ListScreen() {
           </h2>
           <div class="items">
             {g.rides.map((r) => (
-              <RideItem key={r.id} ride={r} />
+              <RideItem key={r.id} ride={r} graded={graded} />
             ))}
             {g.shows.map((s) => (
               <ShowItem key={s.id} show={s} />

@@ -20,6 +20,8 @@ import type { CompactSight } from '../domain/walkGraph';
 import {
   type CustomPlace,
   type DayProgress,
+  LOG_MAX,
+  type LogEntry,
   type PersistedState,
   type Settings,
   STORAGE_KEY,
@@ -738,6 +740,7 @@ export class AppStore {
       if (step.returnAt !== null) this.registerEasyAccess(step.targetId, step.returnAt);
       return;
     }
+    this.logStep(step);
     if (step.kind === 'meal') {
       const slot = step.meal?.slot ?? 'lunch';
       this.patchDay({
@@ -756,6 +759,24 @@ export class AppStore {
     }
     this.set({ forcedNextId: null, plan: this.planWithout((s) => s === step) });
     this.recompute();
+  }
+
+  /** One line of the « Carnet du jour ». */
+  private logStep(step: PlanStep): void {
+    if (step.kind === 'easy-book') return;
+    const slot = step.meal?.slot ?? 'lunch';
+    const id = safeId(step.targetId) ?? (step.kind === 'meal' ? `meal-${slot}` : null);
+    const name = (step.name.trim() || (slot === 'dinner' ? 'Dîner' : 'Déjeuner')).slice(0, 80);
+    if (!id) return;
+    const entry: LogEntry = {
+      id,
+      kind: step.kind,
+      name,
+      at: this.state.now,
+      waitMin: Math.max(0, Math.min(600, Math.round(step.waitMin))),
+      walkMin: Math.max(0, Math.min(240, Math.round(step.walkMin))),
+    };
+    this.patchDay({ log: [...this.state.persisted.day.log, entry].slice(-LOG_MAX) });
   }
 
   /** Records the Carte Facilité registration, with the return time given by the Cast Member. */
@@ -816,7 +837,7 @@ export class AppStore {
     const { day } = this.state.persisted;
     const later = { ...day.later };
     delete later[targetId];
-    this.patchDay({ skipped: day.skipped.filter((id) => id !== targetId), done: day.done.filter((id) => id !== targetId), later });
+    this.patchDay({ skipped: day.skipped.filter((id) => id !== targetId), done: day.done.filter((id) => id !== targetId), later, log: day.log.filter((e) => e.id !== targetId) });
     this.recompute();
   }
 
