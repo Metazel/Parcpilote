@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'preact/hooks';
 import { normalizeName } from '../../data/catalog';
 import { forChildren, isGraded } from '../../data/forecast';
+import { RIDE_TYPES, RIDE_TYPE_SHORT, factsOf, type RideType } from '../../domain/rideFacts';
+import { RideFactsEditor, RideFactsHint, RideFactsTags } from '../components/RideFacts';
 import { MAX_REPEATS, heightAllowed } from '../../domain/planner';
 import { MINUTE, formatHM, parkWallTime } from '../../domain/time';
 import type { Attraction, ParkId, ParkInfo, Priority, Show } from '../../domain/types';
@@ -13,6 +15,7 @@ import { listLink, listText } from '../sharePlan';
 import { liveLabel, parkClass, whereLabel, waitBand } from '../format';
 
 type ParkFilter = 'all' | ParkId;
+type TypeFilter = 'all' | RideType | 'unknown';
 
 const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string }> = [
   { value: 'none', label: 'Non' },
@@ -20,9 +23,7 @@ const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string 
   { value: 'must', label: 'Incontournable' },
 ];
 
-const INTENSITY_LABEL = { 1: 'Douce', 2: 'Familiale', 3: 'Sensations' } as const;
-
-function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
+function RideItem({ ride }: { ride: Attraction }) {
   const store = useStore();
   const { persisted, snapshot } = useAppState();
   const profile = persisted.profile;
@@ -35,19 +36,20 @@ function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
   const name = `prio-${ride.id}`;
   const times = persisted.repeats[ride.id] ?? 1;
   const doneTimes = persisted.day.done.filter((id) => id === ride.id).length;
+  const facts = factsOf(ride);
 
   return (
     <fieldset class="item">
       <legend>{ride.name}</legend>
       <div class="item-meta">
         <span class={`wait-pill wait-${band}`}>{liveLabel(live)}</span>
-        {graded && <span class={`tag tag-int tag-int-${ride.intensity}`}>{INTENSITY_LABEL[ride.intensity]}</span>}
-        {ride.minHeightCm > 0 && <span class="tag">{ride.minHeightCm} cm min.</span>}
+        <RideFactsTags facts={facts} />
         {ride.singleRider && <span class="tag">Single Rider</span>}
         {ride.premierAccess && <span class="tag">Premier Access</span>}
         {doneTimes > 0 && <span class="tag">Faite{doneTimes > 1 ? ` ${doneTimes} fois` : ''}</span>}
       </div>
       <RemoveCustom id={ride.id} name={ride.name} />
+      <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} />
       {forBigs && <p class="hint escape-hint">Escapade des grands : ils peuvent la faire pendant que le groupe continue (écran Maintenant).</p>}
       {allowed || forBigs ? (
         <>
@@ -81,6 +83,7 @@ function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
       ) : (
         <p class="hint">Réservée aux personnes d'au moins {ride.minHeightCm} cm : retirée selon le profil du groupe.</p>
       )}
+      <RideFactsEditor ride={ride} facts={facts} />
     </fieldset>
   );
 }
@@ -266,6 +269,7 @@ export function ListScreen() {
   const [park, setPark] = useState<ParkFilter>('all');
   const [query, setQuery] = useState('');
   const [kids, setKids] = useState(false);
+  const [type, setType] = useState<TypeFilter>('all');
   const graded = useMemo(() => isGraded(catalog), [catalog]);
   const smallest = persisted.profile?.smallestHeightCm ?? null;
 
@@ -276,6 +280,7 @@ export function ListScreen() {
       if (park !== 'all' && p.park !== park) continue;
       if (kids && graded && !forChildren(p, smallest)) continue;
       if (q && !normalizeName(p.name).includes(q)) continue;
+      if (type !== 'all' && (p.kind !== 'ride' || (factsOf(p)?.type ?? 'unknown') !== type)) continue;
       const key = `${p.park}|${p.land}`;
       let g = byLand.get(key);
       if (!g) byLand.set(key, (g = { park: p.park, rides: [], shows: [] }));
@@ -283,7 +288,14 @@ export function ListScreen() {
       else g.shows.push(p);
     }
     return [...byLand.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'));
-  }, [catalog, park, query, kids, graded, smallest]);
+  }, [catalog, park, query, kids, graded, smallest, type]);
+
+  // Types present in this park, in the referential order, and rides still without one.
+  const types = useMemo(() => {
+    const seen = new Set<RideType | 'unknown'>();
+    for (const p of catalog.values()) if (p.kind === 'ride') seen.add(factsOf(p)?.type ?? 'unknown');
+    return { known: RIDE_TYPES.filter((t) => seen.has(t)), unknown: seen.has('unknown') };
+  }, [catalog]);
 
   const mustCount = persisted.wishes.filter(([, p]) => p === 'must').length;
 
@@ -335,6 +347,20 @@ export function ListScreen() {
           Rechercher une attraction
         </label>
         <input id="search" type="search" placeholder="Rechercher une attraction ou un spectacle" maxLength={60} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+        {types.known.length > 0 && (
+          <div class="field field-inline type-filter">
+            <label for="type-filter">Type</label>
+            <select id="type-filter" value={type} onChange={(e) => setType((e.target as HTMLSelectElement).value as TypeFilter)}>
+              <option value="all">Tous les types</option>
+              {types.known.map((t) => (
+                <option key={t} value={t}>
+                  {RIDE_TYPE_SHORT[t]}
+                </option>
+              ))}
+              {types.unknown && <option value="unknown">Type non renseigné</option>}
+            </select>
+          </div>
+        )}
         {graded && (
           <label class="toggle kids-filter">
             <input type="checkbox" checked={kids} onChange={(e) => setKids((e.target as HTMLInputElement).checked)} aria-describedby="kids-hint" />
@@ -345,7 +371,7 @@ export function ListScreen() {
       {graded && (
         <p class="hint" id="kids-hint">
           {kids
-            ? `Attractions douces${smallest !== null ? ` et accessibles à ${smallest} cm` : ''}, et spectacles. Marquez leurs préférées en « Incontournable » : elles passeront en priorité.`
+            ? `Attractions douces${smallest !== null ? ` et accessibles à ${smallest} cm` : ''}, et spectacles. Marquez leurs préférées en « Incontournable » : elles passeront en priorité.${types.unknown ? ' Les attractions non renseignées n’apparaissent pas : « Préciser » les ajoute.' : ''}`
             : 'Les enfants ont leurs préférées ? Filtrez, puis marquez-les en « Incontournable ».'}
         </p>
       )}
@@ -358,7 +384,7 @@ export function ListScreen() {
           </h2>
           <div class="items">
             {g.rides.map((r) => (
-              <RideItem key={r.id} ride={r} graded={graded} />
+              <RideItem key={r.id} ride={r} />
             ))}
             {g.shows.map((s) => (
               <ShowItem key={s.id} show={s} />

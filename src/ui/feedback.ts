@@ -4,7 +4,11 @@
  * third-party form, and the technical details are shown before they leave the device.
  */
 
+import { RIDE_TYPE_LABEL, type FactsPart } from '../domain/rideFacts';
+
 export const FEEDBACK_MAX_CHARS = 1000;
+/** Ride notes joined to a message: enough for a park visit, short enough for a text message. */
+export const FEEDBACK_MAX_NOTES = 40;
 
 export type FeedbackKind = 'bug' | 'idea' | 'other';
 
@@ -49,10 +53,27 @@ export function techLines(t: TechInfo): string[] {
   ];
 }
 
+/** One ride's notes in words, as the tester typed them. */
+export function factsSummary(p: FactsPart): string {
+  const bits: string[] = [];
+  if (p.type) bits.push(RIDE_TYPE_LABEL[p.type]);
+  if (p.intensity) bits.push(['douce', 'familiale', 'sensations fortes'][p.intensity - 1]!);
+  if (p.minHeightCm != null) bits.push(p.minHeightCm === 0 ? 'pas de taille minimale' : `${p.minHeightCm} cm minimum`);
+  if (p.aloneHeightCm != null) bits.push(p.aloneHeightCm === 0 ? 'pas de taille pour y aller seul' : `seul dès ${p.aloneHeightCm} cm`);
+  if (p.minAge != null) bits.push(p.minAge === 0 ? 'pas d’âge minimum' : `dès ${p.minAge} ans`);
+  return bits.join(', ');
+}
+
+/** The tester's ride notes, for the referential (names cleaned, list capped). */
+export function notesLines(notes: ReadonlyArray<{ readonly name: string; readonly part: FactsPart }>): string[] {
+  return notes.slice(0, FEEDBACK_MAX_NOTES).map((n) => `${cleanText(n.name, 80)} : ${factsSummary(n.part)}`);
+}
+
 /** The message the tester sends. */
-export function buildFeedback(kind: FeedbackKind, message: string, tech: TechInfo | null): string {
+export function buildFeedback(kind: FeedbackKind, message: string, tech: TechInfo | null, notes: readonly string[] = []): string {
   const body = cleanText(message, FEEDBACK_MAX_CHARS);
   const parts = [`Avis ParcPilote : ${FEEDBACK_KIND_LABEL[kind]}`, '', body || '(sans message)'];
+  if (notes.length > 0) parts.push('', '— Attractions précisées sur place —', ...notes);
   if (tech) parts.push('', '— Informations techniques —', ...techLines(tech));
   return parts.join('\n');
 }

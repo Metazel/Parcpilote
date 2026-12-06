@@ -1,8 +1,9 @@
 import type { FoodService, PoiKind } from '../domain/types';
-import type { Bbox, CompactOsm, CompactPoi, CompactSight } from '../domain/walkGraph';
+import type { Bbox, CompactFact, CompactOsm, CompactPoi, CompactSight } from '../domain/walkGraph';
+import { AGE_MAX, HEIGHT_MAX_CM, HEIGHT_MIN_CM, RIDE_TYPES, type RideType } from '../domain/rideFacts';
 import type { GeoPoint } from '../domain/types';
 import type { FetchFn } from './themeparks';
-import { arr, int, isRecord, num, safeUrl, str } from './validate';
+import { arr, int, isRecord, num, oneOf, safeUrl, str } from './validate';
 
 /**
  * OpenStreetMap data for the visited park, fetched once from the Overpass API (a fixed area
@@ -81,7 +82,7 @@ export function overpassQuery(area: Bbox = RESORT_BBOX, sights = false): string 
     `nw["amenity"~"^(${Object.keys(AMENITY).join('|')})$"](${bbox});`,
     `nw["leisure"~"^(${[...PICNIC].join('|')})$"](${bbox});`,
     `nw["tourism"="picnic_site"](${bbox});`,
-    ...(sights ? [`nw["attraction"]["name"](${bbox});`, `nw["tourism"="attraction"]["name"](${bbox});`, `nw["amenity"="theatre"]["name"](${bbox});`] : []),
+    ...(sights ? [`nw["attraction"]["name"](${bbox});`, `nw["tourism"="attraction"]["name"](${bbox});`, `nw["amenity"="theatre"]["name"](${bbox});`, `nw["amenity"="cinema"]["name"](${bbox});`] : []),
     ');',
     'out geom qt;',
   ].join('');
@@ -96,9 +97,55 @@ function inBbox(area: Bbox, lat: number, lon: number): boolean {
 function sightOf(tags: Record<string, unknown>): 'ride' | 'show' | null {
   if (!str(tags.name, MAX_NAME)) return null;
   if (str(tags.amenity, 40) === 'theatre') return 'show';
+  if (str(tags.amenity, 40) === 'cinema') return 'ride';
   // Water slides belong to water parks, which are not planned.
   if (str(tags.attraction, 40) === 'water_slide') return null;
   return str(tags.attraction, 40) || str(tags.tourism, 40) === 'attraction' ? 'ride' : null;
+}
+
+/** OpenStreetMap attraction=* values → ParcPilote ride types (wiki Key:attraction). */
+const OSM_TYPES: Readonly<Record<string, RideType>> = {
+  roller_coaster: 'coaster',
+  alpine_coaster: 'coaster',
+  summer_toboggan: 'coaster',
+  dark_ride: 'dark',
+  haunted_house: 'dark',
+  log_flume: 'water',
+  river_rafting: 'water',
+  carousel: 'spin',
+  swing_carousel: 'spin',
+  big_wheel: 'spin',
+  bumper_car: 'drive',
+  go_kart: 'drive',
+  kiddie_ride: 'kids',
+  drop_tower: 'tower',
+  pirate_ship: 'tower',
+  train: 'transport',
+  maze: 'walk',
+  animal: 'walk',
+  historic: 'walk',
+};
+
+/** A person's height in an OSM value: metres by default, « cm » accepted; null when not credible. */
+export function osmHeightCm(v: unknown): number | null {
+  const s = str(v, 20);
+  if (!s) return null;
+  const m = /^(\d+(?:[.,]\d+)?)\s*(m|cm)?$/i.exec(s.trim());
+  if (!m) return null;
+  const n = Number(m[1]!.replace(',', '.'));
+  const cm = Math.round(m[2]?.toLowerCase() === 'cm' ? n : n * 100);
+  return cm >= HEIGHT_MIN_CM && cm <= HEIGHT_MAX_CM ? cm : null;
+}
+
+/** Type, minimum height and age mapped on a ride; null when OpenStreetMap says nothing more than its name. */
+export function sightFacts(tags: Record<string, unknown>): [type: string, minHeightCm: number, minAge: number] | null {
+  const attraction = str(tags.attraction, 40);
+  const type = str(tags.amenity, 40) === 'cinema' ? 'film' : attraction ? (OSM_TYPES[attraction] ?? '') : '';
+  // min_height usually means a building's base height; on an attraction, mappers use it for riders.
+  const height = osmHeightCm(tags.minimum_height_requirement) ?? (attraction ? osmHeightCm(tags.min_height) : null) ?? 0;
+  const rawAge = str(tags.min_age, 3);
+  const age = rawAge && /^\d{1,2}$/.test(rawAge) && Number(rawAge) >= 1 && Number(rawAge) <= AGE_MAX ? Number(rawAge) : 0;
+  return type || height || age ? [type, height, age] : null;
 }
 
 function walkable(tags: Record<string, unknown>): boolean {
@@ -126,6 +173,12 @@ export function buildCompactOsm(json: unknown, fetchedAt: number, area: Bbox = R
   const edgeList: number[] = [];
   const pois: CompactPoi[] = [];
   const sights: CompactSight[] = [];
+  const facts: CompactFact[] = [];
+  const addSight = (name: string, la: number, lo: number, sight: 'ride' | 'show', tags: Record<string, unknown>) => {
+    sights.push([name, la, lo, sight]);
+    const f = sight === 'ride' ? sightFacts(tags) : null;
+    if (f) facts.push([name, la, lo, ...f]);
+  };
   const inArea = (la: number, lo: number) => inBbox(area, la, lo);
 
   const nodeIdx = (id: number, la: number, lo: number): number => {
@@ -148,7 +201,7 @@ export function buildCompactOsm(json: unknown, fetchedAt: number, area: Bbox = R
     if (sight && el.type === 'node') {
       const la = num(el.lat, -90, 90);
       const lo = num(el.lon, -180, 180);
-      if (la !== null && lo !== null && inArea(la, lo)) sights.push([str(tags.name, MAX_NAME)!, la, lo, sight]);
+      if (la !== null && lo !== null && inArea(la, lo)) addSight(str(tags.name, MAX_NAME)!, la, lo, sight, tags);
       continue;
     }
 
@@ -180,7 +233,7 @@ export function buildCompactOsm(json: unknown, fetchedAt: number, area: Bbox = R
       // Mapped as an outline: use its centroid.
       const c = pts.reduce((a, p) => ({ lat: a.lat + p.lat / pts.length, lon: a.lon + p.lon / pts.length }), { lat: 0, lon: 0 });
       if (poi && kind) pois.push([kind, str(tags.name, MAX_NAME) ?? '', c.lat, c.lon, poi.service, linkOf(tags)]);
-      else if (sight) sights.push([str(tags.name, MAX_NAME)!, c.lat, c.lon, sight]);
+      else if (sight) addSight(str(tags.name, MAX_NAME)!, c.lat, c.lon, sight, tags);
       if (!walkable(tags)) continue;
     }
     if (!walkable(tags) || pts.length < 2) continue;
@@ -201,7 +254,7 @@ export function buildCompactOsm(json: unknown, fetchedAt: number, area: Bbox = R
     }
     if (lat.length > MAX_NODES) throw new Error('Données OpenStreetMap trop volumineuses');
   }
-  return keepMainComponent({ v: 3, bbox: area, fetchedAt, lat, lon, edges: edgeList, names, pois, sights });
+  return keepMainComponent({ v: 3, bbox: area, fetchedAt, lat, lon, edges: edgeList, names, pois, sights, ...(facts.length > 0 ? { facts } : {}) });
 }
 
 /** Drops disconnected fragments so that every snapped point can reach every other one. */
@@ -304,7 +357,18 @@ export function parseCompactOsm(v: unknown, now: number, maxAgeMs: number = OSM_
     const hint = g[3] === 'ride' || g[3] === 'show' ? g[3] : null;
     if (name && la !== null && lo !== null && hint && inBbox(bbox, la, lo)) cleanSights.push([name, la, lo, hint]);
   }
-  return { v: 3, bbox, sights: cleanSights, fetchedAt, lat: lat as number[], lon: lon as number[], edges: edges as number[], names: names as string[], pois: cleanPois };
+  const cleanFacts: CompactFact[] = [];
+  for (const g of arr(v.facts, 2000) ?? []) {
+    if (!Array.isArray(g) || g.length !== 6) continue;
+    const name = str(g[0], MAX_NAME);
+    const la = num(g[1], -90, 90);
+    const lo = num(g[2], -180, 180);
+    const type = g[3] === '' ? '' : oneOf(g[3], RIDE_TYPES);
+    const height = g[4] === 0 ? 0 : int(g[4], HEIGHT_MIN_CM, HEIGHT_MAX_CM);
+    const age = int(g[5], 0, AGE_MAX);
+    if (name && la !== null && lo !== null && type !== null && height !== null && age !== null && inBbox(bbox, la, lo) && (type || height || age)) cleanFacts.push([name, la, lo, type, height, age]);
+  }
+  return { v: 3, bbox, sights: cleanSights, ...(cleanFacts.length > 0 ? { facts: cleanFacts } : {}), fetchedAt, lat: lat as number[], lon: lon as number[], edges: edges as number[], names: names as string[], pois: cleanPois };
 }
 
 export async function fetchOsm(fetchFn: FetchFn, now: number, area: Bbox = RESORT_BBOX, sights = false): Promise<CompactOsm> {

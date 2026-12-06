@@ -13,6 +13,13 @@ export type CompactPoi = readonly [PoiKind, string, number, number, FoodService 
 /** Named attraction or show (manual-mode catalogue): name, lat, lon, kind hint. */
 export type CompactSight = readonly [string, number, number, 'ride' | 'show'];
 
+/**
+ * What OpenStreetMap says about a named ride: type (from attraction=*), minimum height (cm) and
+ * minimum age; '' or 0 when not mapped. Kept apart from `sights` so that older app versions,
+ * which reject unknown sight shapes, keep reading the file.
+ */
+export type CompactFact = readonly [name: string, lat: number, lon: number, type: string, minHeightCm: number, minAge: number];
+
 /** South, West, North, East. */
 export type Bbox = readonly [number, number, number, number];
 
@@ -27,6 +34,8 @@ export interface CompactOsm {
   readonly names: readonly string[];
   readonly pois: readonly CompactPoi[];
   readonly sights: readonly CompactSight[];
+  /** Optional (files from December 2026 on). */
+  readonly facts?: readonly CompactFact[];
 }
 
 export interface Route {
