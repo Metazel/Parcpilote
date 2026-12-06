@@ -62,10 +62,35 @@ export interface DayProgress {
   readonly manualHours: { readonly open: number; readonly close: number } | null;
   /** Unforeseen break: the plan starts again at this instant. */
   readonly pauseUntil: number | null;
+  /** Break with no set end (« On a fini ! »): when it started, why, and what was planned then. */
+  readonly openPause: OpenPause | null;
+  /** « Escapade des grands » in progress. */
+  readonly escape: Escape | null;
   /** "Plus tard": place id → instant before which it is not planned. */
   readonly later: Readonly<Record<string, number>>;
   /** Day log (« Carnet du jour »): what was done, when, with the wait and walk then planned. */
   readonly log: readonly LogEntry[];
+}
+
+export type PauseKind = 'toilets' | 'food' | 'pause';
+export const PAUSE_KINDS: readonly PauseKind[] = ['toilets', 'food', 'pause'];
+
+export interface OpenPause {
+  readonly since: number;
+  readonly kind: PauseKind;
+  /** Steps planned when the break started (to tell, on return, what no longer fits). */
+  readonly planned: readonly string[];
+}
+
+export interface Escape {
+  readonly rideId: string;
+  readonly name: string;
+  readonly since: number;
+  readonly returnAt: number;
+  /** Where the group should be at that time (name of a place), or null: where they left. */
+  readonly meet: string | null;
+  readonly waitMin: number;
+  readonly walkMin: number;
 }
 
 export type LogKind = 'ride' | 'show' | 'pa' | 'meal';
@@ -152,10 +177,11 @@ export const DEFAULT_PROFILE: GroupProfile = {
   startPark: 'dlp',
   emhAccess: false,
   easyAccess: false,
+  bigHeightCm: null,
 };
 
 export function emptyDay(now: number): DayProgress {
-  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, later: {}, log: [] };
+  return { dateKey: parkDateKey(now), done: [], skipped: [], lunchDone: false, dinnerDone: false, meals: {}, position: null, shows: [], paBookings: [], closedReports: {}, forcedDown: {}, easyAccess: null, manualShowtimes: {}, manualWaits: {}, manualHours: null, pauseUntil: null, openPause: null, escape: null, later: {}, log: [] };
 }
 
 export function defaultState(now: number): PersistedState {
@@ -212,7 +238,10 @@ export function parseProfile(v: unknown): GroupProfile | null {
   if (emhAccess === null || easyAccess === null) return null;
   if (size === null || (v.smallestHeightCm !== null && smallest === null) || singleRiderOk === null || paBudgetEur === null) return null;
   if (!pace || stroller === null || !lunch || !dinner || !startPark) return null;
-  return { size, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess };
+  // Absent before v0.17: no escapade. Only meaningful above the smallest member's height.
+  const big = v.bigHeightCm === undefined || v.bigHeightCm === null ? null : int(v.bigHeightCm, 60, 220);
+  const bigHeightCm = big !== null && smallest !== null && big > smallest ? big : null;
+  return { size, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, bigHeightCm };
 }
 
 function parseIdList(v: unknown, max = 300): string[] {
@@ -450,9 +479,32 @@ function parseDay(v: unknown, now: number): DayProgress {
     manualWaits: parseWaits(v.manualWaits),
     manualHours: parseWindow(v.manualHours),
     pauseUntil: epoch(v.pauseUntil),
+    openPause: parseOpenPause(v.openPause),
+    escape: parseEscape(v.escape),
     later: parseEpochMap(v.later),
     log: parseLog(v.log),
   };
+}
+
+function parseOpenPause(v: unknown): OpenPause | null {
+  if (!isRecord(v)) return null;
+  const since = epoch(v.since);
+  const kind = oneOf(v.kind, PAUSE_KINDS);
+  const planned = (arr(v.planned, 200) ?? []).map((x) => safeId(x)).filter((x): x is string => x !== null);
+  return since !== null && kind ? { since, kind, planned } : null;
+}
+
+function parseEscape(v: unknown): Escape | null {
+  if (!isRecord(v)) return null;
+  const rideId = safeId(v.rideId);
+  const name = str(v.name, 80);
+  const since = epoch(v.since);
+  const returnAt = epoch(v.returnAt);
+  const meet = v.meet === null ? null : str(v.meet, 80);
+  const waitMin = int(v.waitMin, 0, 600);
+  const walkMin = int(v.walkMin, 0, 240);
+  if (!rideId || !name || since === null || returnAt === null || returnAt < since || (v.meet !== null && meet === null) || waitMin === null || walkMin === null) return null;
+  return { rideId, name, since, returnAt, meet, waitMin, walkMin };
 }
 
 function parseLog(v: unknown): LogEntry[] {

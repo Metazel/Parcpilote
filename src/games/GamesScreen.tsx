@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { Defense } from './Defense';
+import { LookAround, NeitherYesNorNo, ParkBac, WhoAmI } from './FamilyGames';
 import { type GameId, featuredGame } from './logic';
 import { Mystery } from './Mystery';
 import { loadScores, saveScore } from './scores';
@@ -25,7 +26,15 @@ const GAMES: Record<GameId, { title: (dest: string) => string; pitch: string }> 
   defense: { title: () => 'Défends le village', pitch: 'Les légions romaines attaquent un village gaulois : frondeurs et palissades, tour par tour.' },
   enquete: { title: () => 'L’enquête du reporter', pitch: 'Un objet a disparu : lisez les indices, écartez les suspects, trouvez le coupable.' },
   quiestce: { title: () => 'Qui est-ce ? Histoire de France', pitch: 'Devinez la grande figure de l’histoire en posant le moins de questions possible.' },
+  quisuisje: { title: () => 'Qui suis-je ?', pitch: 'Téléphone sur le front, les autres font deviner le mot : animaux, métiers, fête foraine, histoire.' },
+  petitbac: { title: () => 'Le petit bac du parc', pitch: 'Une lettre, cinq catégories : chacun répond à voix haute.' },
+  nioui: { title: () => 'Ni oui ni non', pitch: 'Répondre aux questions pièges sans dire oui ni non, le plus longtemps possible.' },
+  cherche: { title: () => 'Cherche et trouve', pitch: 'Des défis d’observation dans la file, parfaits pour les petits.' },
 };
+
+const FAMILY: readonly GameId[] = ['quisuisje', 'cherche', 'petitbac', 'nioui'];
+/** Games that keep a record (the others are scored out loud). */
+const SCORED: ReadonlySet<GameId> = new Set(['tour', 'defense', 'enquete', 'quiestce', 'quisuisje', 'nioui']);
 
 export default function GamesScreen({ destId, parkName }: { destId: string; parkName: string }) {
   const [game, setGame] = useState<GameId | null>(null);
@@ -53,26 +62,33 @@ export default function GamesScreen({ destId, parkName }: { destId: string; park
         {game === 'defense' && <Defense best={best} onScore={onScore('defense')} />}
         {game === 'enquete' && <Mystery best={best} onScore={onScore('enquete')} />}
         {game === 'quiestce' && <WhoIs best={best} onScore={onScore('quiestce')} />}
+        {game === 'quisuisje' && <WhoAmI best={best} onScore={onScore('quisuisje')} />}
+        {game === 'petitbac' && <ParkBac />}
+        {game === 'nioui' && <NeitherYesNorNo best={best} onScore={onScore('nioui')} />}
+        {game === 'cherche' && <LookAround />}
       </section>
     );
   }
+
+  const card = (id: GameId) => (
+    <li key={id}>
+      <button type="button" class={`game-card game-card-${FAMILY.includes(id) ? 'family' : id}`} onClick={() => setGame(id)}>
+        <span class="game-card-title">{GAMES[id].title(destId)}</span>
+        {id === first && (first !== 'tour' || SKINS[destId]) && <span class="game-card-tag">Le jeu de {parkName}</span>}
+        <span class="game-card-pitch">{GAMES[id].pitch}</span>
+        {SCORED.has(id) && <span class="game-card-best">Record : {scores[id] ?? 0}</span>}
+      </button>
+    </li>
+  );
 
   return (
     <section class="games" aria-labelledby="games-title">
       <h1 id="games-title">Jeux pour patienter</h1>
       <p class="hint">Pour passer le temps dans la file : sans réseau, rien n’est envoyé, les records restent sur ce téléphone.</p>
-      <ul class="games-list">
-        {order.map((id) => (
-          <li key={id}>
-            <button type="button" class={`game-card game-card-${id}`} onClick={() => setGame(id)}>
-              <span class="game-card-title">{GAMES[id].title(destId)}</span>
-              {id === first && (first !== 'tour' || SKINS[destId]) && <span class="game-card-tag">Le jeu de {parkName}</span>}
-              <span class="game-card-pitch">{GAMES[id].pitch}</span>
-              <span class="game-card-best">Record : {scores[id] ?? 0}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <h2 class="games-group">À plusieurs, en famille</h2>
+      <ul class="games-list">{FAMILY.map(card)}</ul>
+      <h2 class="games-group">Chacun son tour</h2>
+      <ul class="games-list">{order.map(card)}</ul>
     </section>
   );
 }

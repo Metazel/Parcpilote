@@ -2,7 +2,7 @@ import type { GameId } from './logic';
 
 /** Best scores, kept on the phone only and validated when read back. */
 export const SCORES_KEY = 'parcpilote:jeux';
-const IDS: readonly GameId[] = ['tour', 'defense', 'enquete', 'quiestce'];
+const IDS: readonly GameId[] = ['tour', 'defense', 'enquete', 'quiestce', 'quisuisje', 'petitbac', 'nioui', 'cherche'];
 
 export type Scores = Partial<Record<GameId, number>>;
 

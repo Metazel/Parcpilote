@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.16.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.17.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -22,9 +22,10 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
-| Patienter dans la file | **« Jeux »** (en haut de l'écran, ou « Jouer en attendant » sur le billet quand l'attente dépasse 10 min) : quatre jeux, tous disponibles dans tous les parcs, celui du parc en tête. **La tour de blocs** (château, cristal, bois ou donjon selon le parc ; un seul bouton, trois vitesses), **Défends le village** (légions romaines contre village gaulois, tour par tour, en tête au Parc Astérix), **L'enquête du reporter** (indices et suspects, en tête au Parc Spirou), **Qui est-ce ? Histoire de France** (16 grandes figures, en tête au Puy du Fou). Hors ligne, rien n'est envoyé, records gardés sur le téléphone, jouables au clavier et au lecteur d'écran. |
+| Les grands veulent une attraction interdite aux petits | Groupe → « Des plus grands peuvent faire certaines attractions sans les petits » et leur taille. Ces attractions restent dans Ma liste (« Escapade des grands ») sans entrer dans le plan du groupe. Maintenant → **« Escapade des grands »** : les attractions possibles avec le temps aller-retour (celles de la liste d'abord, le bon moment signalé quand la famille fait une attraction douce), puis l'heure de retour et le **lieu de rendez-vous** pris dans le plan du groupe ; « Ils sont revenus ! » ajoute un tampon « (les grands) » au carnet. |
+| Patienter dans la file | **« Jeux »** (en haut de l'écran, ou « Jouer en attendant » sur le billet quand l'attente dépasse 10 min) : quatre jeux, tous disponibles dans tous les parcs, celui du parc en tête. **La tour de blocs** (château, cristal, bois ou donjon selon le parc ; un seul bouton, trois vitesses), **Défends le village** (légions romaines contre village gaulois, tour par tour, en tête au Parc Astérix), **L'enquête du reporter** (indices et suspects, en tête au Parc Spirou), **Qui est-ce ? Histoire de France** (16 grandes figures, en tête au Puy du Fou). **À plusieurs, en famille** : **Qui suis-je ?** (téléphone sur le front ; animaux, métiers, fête foraine, histoire), **Cherche et trouve** (défis d'observation pour les petits), **Le petit bac du parc**, **Ni oui ni non**. Hors ligne, rien n'est envoyé, records gardés sur le téléphone, jouables au clavier et au lecteur d'écran. |
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
-| Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
+| Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **Pause sans durée** (toilettes, repas qui s'éternise, enfant fatigué) : « On y va : mettre la visite en pause », puis **« On a fini ! »** : le plan est recalculé et l'application dit ce qui ne tient plus dans la journée (en alerte s'il s'agit d'un incontournable) ; une pause repas compte le repas comme pris. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
 | Je teste et je donne mon avis | **« Aide et avis »** (en haut de l'écran) : mode d'emploi en quatre étapes, essai sans visite (démo Disneyland Paris), message d'avis avec informations techniques facultatives et affichées, envoyé par le testeur lui-même (partage du téléphone ou copier-coller). |
 | Pas de réseau dans le parc | **« Préparer le hors-ligne »** : liste du parc, allées et services gardés sur le téléphone (le fond de carte, lui, demande le réseau). |
 
@@ -116,9 +117,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 209 tests unitaires, `npm audit` |
+| `verify` | types, lint, 220 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 63 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 66 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -162,7 +163,8 @@ Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s 
 - Les attractions ouvertes pendant les Heures de Magie en Plus sont celles que le flux officiel indique ouvertes ; la démo simule Fantasyland et Discoveryland.
 - La qualité des trajets dépend de la cartographie OpenStreetMap des parcs ; une incohérence (trajet plus de 4 fois la ligne droite) est ignorée au profit de l'estimation.
 - Carte Facilité : règles reprises du fonctionnement constaté (heure de retour = attente du moment, une inscription à la fois, 5 personnes au plus). L'inscription se fait à l'attraction ; l'attente résiduelle à l'entrée Premier Access est estimée à 5 min. Le créneau est supposé valable jusqu'à la fermeture.
-- Groupe scindé : les enfants sont supposés accompagner le titulaire de la carte ; les tailles minimales s'appliquent à tout le groupe.
+- Groupe scindé : les enfants sont supposés accompagner le titulaire de la carte ; les tailles minimales s'appliquent à tout le groupe, sauf pour l'escapade des grands, décidée et suivie à la main (le plan du groupe ne s'arrête pas pour eux).
+- Escapade des grands : l'âge minimum pour faire une attraction sans adulte dépend du parc ; l'application le rappelle sans le vérifier.
 - Plan prévisionnel : attentes typiques selon l'heure (et l'intensité de l'attraction quand la liste la connaît, à Disneyland Paris), pas une prévision de fréquentation du jour ; séances de spectacles inconnues avant le jour même, sauf pour Disneyland Paris (journée type de la démo).
 - Rappels seulement application ouverte ou en arrière-plan : une application fermée ne peut être prévenue que par un serveur d'envoi (push), écarté par choix de sécurité et de frugalité. Pas de partage communautaire des signalements : phase 2 avec la collecte d'historique.
 - Lien de liste : il transmet le parc et les attractions choisies, pas les attractions ajoutées à la main, ni le groupe, ni les repas, ni la journée en cours.

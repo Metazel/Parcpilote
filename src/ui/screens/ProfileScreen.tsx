@@ -25,6 +25,9 @@ interface Draft {
   startPark: ParkId;
   emhAccess: boolean;
   easyAccess: boolean;
+  /** « Escapade des grands »: some can leave the group for rides the little ones cannot do. */
+  escape: boolean;
+  bigHeight: string;
 }
 
 /** Members beyond the Carte Facilité party (holder + 4), who ride on their own. */
@@ -56,12 +59,12 @@ const minutesOf = (v: string) => {
   return t ? Number(t[1]) * 60 + Number(t[2]) : NaN;
 };
 
-type DraftField = 'size' | 'height' | 'budget' | 'lunchAt' | 'dinnerAt';
+type DraftField = 'size' | 'height' | 'bigHeight' | 'budget' | 'lunchAt' | 'dinnerAt';
 interface FieldProblem {
   readonly field: DraftField;
   readonly text: string;
 }
-const FIELD_IDS: Readonly<Record<DraftField, string>> = { size: 'size', height: 'height', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at' };
+const FIELD_IDS: Readonly<Record<DraftField, string>> = { size: 'size', height: 'height', bigHeight: 'big-height', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at' };
 
 /** Field-level checks, each with a message that says how to fix the value. */
 function validateDraft(d: Draft): FieldProblem[] {
@@ -69,6 +72,8 @@ function validateDraft(d: Draft): FieldProblem[] {
   const intIn = (v: string, lo: number, hi: number) => v.trim() !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi;
   if (!intIn(d.size, 1, 20)) out.push({ field: 'size', text: 'Indiquez un nombre entier de 1 à 20 personnes.' });
   if (d.hasChild && !intIn(d.height, 60, 220)) out.push({ field: 'height', text: 'Indiquez une taille en centimètres, entre 60 et 220.' });
+  if (d.hasChild && d.escape && (!intIn(d.bigHeight, 60, 220) || Number(d.bigHeight) <= Number(d.height)))
+    out.push({ field: 'bigHeight', text: 'Indiquez une taille en centimètres, plus grande que celle du plus petit.' });
   const budget = Number(d.budget);
   if (d.budget.trim() === '' || !Number.isFinite(budget) || budget < 0 || budget > 1000) out.push({ field: 'budget', text: 'Indiquez un montant entre 0 et 1000 €.' });
   for (const slot of ['lunch', 'dinner'] as const) {
@@ -214,6 +219,8 @@ function toDraft(p: GroupProfile): Draft {
     startPark: p.startPark,
     emhAccess: p.emhAccess,
     easyAccess: p.easyAccess,
+    escape: p.bigHeightCm !== null,
+    bigHeight: p.bigHeightCm === null ? '' : String(p.bigHeightCm),
   };
 }
 
@@ -231,6 +238,7 @@ function fromDraft(d: Draft): GroupProfile | null {
     startPark: d.startPark,
     emhAccess: d.emhAccess,
     easyAccess: d.easyAccess,
+    bigHeightCm: d.hasChild && d.escape ? toNum(d.bigHeight) : null,
   });
 }
 
@@ -491,6 +499,32 @@ export function ProfileScreen({ onboarding, onDone }: { onboarding: boolean; onD
                 Sert à écarter les attractions interdites sous une certaine taille.
               </span>
               <FieldError id="height-error" text={errorOf('height')} />
+            </div>
+          )}
+          {draft.hasChild && (
+            <label class="toggle field-nested">
+              <input type="checkbox" checked={draft.escape} onChange={(e) => set('escape', (e.target as HTMLInputElement).checked)} />
+              <span>Des plus grands peuvent faire certaines attractions sans les petits, puis nous rejoindre</span>
+            </label>
+          )}
+          {draft.hasChild && draft.escape && (
+            <div class="field field-nested">
+              <label for="big-height">Taille du plus petit de ces grands (cm)</label>
+              <input
+                id="big-height"
+                type="number"
+                inputMode="numeric"
+                min={60}
+                max={220}
+                value={draft.bigHeight}
+                aria-invalid={errorOf('bigHeight') ? 'true' : undefined}
+                aria-describedby={errorOf('bigHeight') ? 'big-height-error big-height-hint' : 'big-height-hint'}
+                onInput={(e) => set('bigHeight', (e.target as HTMLInputElement).value)}
+              />
+              <span class="hint" id="big-height-hint">
+                Leurs attractions apparaissent dans « Escapade des grands » (écran Maintenant), avec l’heure de retour et le lieu de rendez-vous.
+              </span>
+              <FieldError id="big-height-error" text={errorOf('bigHeight')} />
             </div>
           )}
         </section>

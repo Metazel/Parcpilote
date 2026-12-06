@@ -155,6 +155,11 @@ export interface GroupProfile {
    * `singleRiderOk`) and regroup at the exit.
    */
   readonly easyAccess: boolean;
+  /**
+   * « Escapade des grands »: height of the smallest of the members who can leave the group for
+   * a ride the little ones cannot do, then rejoin it; null when nobody does.
+   */
+  readonly bigHeightCm: number | null;
 }
 
 /** Holder plus companions allowed on a Carte Facilité. */

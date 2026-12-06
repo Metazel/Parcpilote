@@ -15,7 +15,7 @@ import { type Route, WalkGraph } from '../domain/walkGraph';
 import { MAX_REPEATS, type PlanInput, computePlan, entrancesOf, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
-import type { GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
+import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
 import { updateCorrection } from '../domain/waits';
 import type { PlannerClient } from './planner';
 import type { CompactSight } from '../domain/walkGraph';
@@ -23,7 +23,10 @@ import {
   type CustomPlace,
   type DayProgress,
   LOG_MAX,
+  type Escape,
   type LogEntry,
+  PAUSE_KINDS,
+  type PauseKind,
   type PersistedState,
   type Settings,
   STORAGE_KEY,
@@ -884,6 +887,101 @@ export class AppStore {
   resume(): void {
     this.patchDay({ pauseUntil: null });
     this.recompute();
+  }
+
+  /**
+   * A break with no set end (toilets, a meal that drags on, a tired child): the plan keeps
+   * being computed from « now » and the visitor says when it is over (« On a fini ! »).
+   */
+  startPause(kind: PauseKind): void {
+    if (!PAUSE_KINDS.includes(kind)) return;
+    const planned = [...new Set((this.state.plan?.steps ?? []).map((st) => safeId(st.targetId)).filter((id): id is string => id !== null))].slice(0, 200);
+    this.patchDay({ pauseUntil: null, openPause: { since: this.state.now, kind, planned } });
+    this.recompute();
+  }
+
+  /** End of an open break: the plan is computed again and what no longer fits is said. */
+  endPause(): void {
+    const open = this.state.persisted.day.openPause;
+    if (!open) return;
+    const minutesOff = Math.max(0, Math.round((this.state.now - open.since) / MINUTE));
+    // A break to eat that ends: the meal planned now counts as taken.
+    const meal = open.kind === 'food' ? this.state.plan?.steps.slice(0, 2).find((st) => st.kind === 'meal') : undefined;
+    this.patchDay({ openPause: null });
+    if (meal) this.completeStep(meal);
+    else this.recompute();
+    const now = new Set((this.state.plan?.steps ?? []).map((st) => st.targetId));
+    const lost = open.planned.filter((id) => !now.has(id) && this.state.catalog.has(id) && !this.state.persisted.day.done.includes(id));
+    const wishes = new Map(this.state.persisted.wishes);
+    const names = (ids: string[]) => ids.map((id) => this.state.catalog.get(id)!.name).join(', ');
+    const must = lost.filter((id) => wishes.get(id) === 'must');
+    const label = `Pause de ${minutesOff} min terminée`;
+    if (lost.length === 0) this.pushAlert(`pause-end:${open.since}`, 'info', `${label} : tout le programme tient encore.`);
+    else this.pushAlert(`pause-end:${open.since}`, must.length > 0 ? 'warn' : 'info', `${label}. Ne tient plus dans la journée : ${names(lost)}.${must.length > 0 ? ' Pour garder un incontournable, retirez une autre attraction de la liste.' : ''}`);
+  }
+
+  // ---- escapade des grands -------------------------------------------------
+
+  /**
+   * Rides the « grands » can do while the little ones cannot (height), open now, with the
+   * time it takes to go, queue, ride and come back. Wished ones first, then the quickest.
+   */
+  escapeOptions(): Array<{ readonly ride: Attraction; readonly walkMin: number; readonly waitMin: number; readonly totalMin: number; readonly wished: boolean }> {
+    const { persisted, catalog, snapshot } = this.state;
+    const big = persisted.profile?.bigHeightCm ?? null;
+    const small = persisted.profile?.smallestHeightCm ?? null;
+    if (big === null || small === null || !snapshot) return [];
+    const wishes = new Map(persisted.wishes);
+    const out = [];
+    for (const place of catalog.values()) {
+      if (place.kind !== 'ride' || place.minHeightCm <= small || place.minHeightCm > big) continue;
+      const live = snapshot.attractions[place.id];
+      if (!live || live.status !== 'OPERATING' || live.standby === null) continue;
+      const walkMin = Math.round(this.walkMinutesTo(place));
+      const totalMin = Math.round(walkMin * 2 + live.standby + place.durationMin);
+      out.push({ ride: place, walkMin, waitMin: live.standby, totalMin, wished: wishes.has(place.id) });
+    }
+    return out.sort((a, b) => Number(b.wished) - Number(a.wished) || a.totalMin - b.totalMin);
+  }
+
+  /** The « grands » leave for a ride: when they should be back, and where the group will be then. */
+  startEscape(rideId: string): void {
+    const ride = this.state.catalog.get(rideId);
+    const live = this.state.snapshot?.attractions[rideId];
+    const profile = this.state.persisted.profile;
+    if (ride?.kind !== 'ride' || !live || live.standby === null || !profile || profile.bigHeightCm === null || ride.minHeightCm > profile.bigHeightCm) return;
+    const now = this.state.now;
+    const walkTo = this.walkMinutesTo(ride);
+    const off = now + (walkTo + live.standby + ride.durationMin) * MINUTE;
+    // Where the group will be when the « grands » leave the ride: the step under way then.
+    const steps = this.state.plan?.steps ?? [];
+    const at = steps.find((st) => st.arriveAt <= off && st.endAt >= off) ?? steps.find((st) => st.arriveAt >= off) ?? null;
+    const snapshot = this.state.snapshot;
+    const meetPos = at ? at.position : this.currentPosition();
+    const back = walkMinutes(ride, meetPos, { pace: profile.pace, stroller: false }, this.network(), snapshot ? entrancesOf(snapshot) : undefined);
+    const escape: Escape = {
+      rideId,
+      name: ride.name.slice(0, 80),
+      since: now,
+      returnAt: Math.round(off + back * MINUTE),
+      meet: at ? at.name.slice(0, 80) || null : null,
+      waitMin: Math.round(live.standby),
+      walkMin: Math.round(walkTo + back),
+    };
+    this.patchDay({ escape });
+  }
+
+  /** The « grands » are back: a stamp in the day's carnet, and the group goes on together. */
+  endEscape(): void {
+    const e = this.state.persisted.day.escape;
+    if (!e) return;
+    const entry: LogEntry = { id: e.rideId, kind: 'ride', name: `${e.name} (les grands)`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, e.waitMin), walkMin: Math.min(240, e.walkMin), park: safeId(this.state.catalog.get(e.rideId)?.park) };
+    this.patchDay({ escape: null, log: [...this.state.persisted.day.log, entry].slice(-LOG_MAX) });
+    this.pushAlert(`escape-end:${e.since}`, 'info', `Les grands sont de retour de ${e.name} : le groupe repart ensemble.`);
+  }
+
+  cancelEscape(): void {
+    if (this.state.persisted.day.escape) this.patchDay({ escape: null });
   }
 
   doNow(targetId: string): void {
