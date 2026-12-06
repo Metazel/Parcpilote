@@ -2,6 +2,7 @@ import { seedCatalog } from '../data/catalog';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
 import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
+import { type ExploitInput, exploits } from '../domain/exploits';
 import { safeId } from '../data/validate';
 import { curatedParks, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
@@ -63,6 +64,17 @@ export interface ResortView {
   readonly parks: readonly ParkInfo[];
 }
 
+/** What the day's exploits are computed from (store and « Carnet du jour » agree). */
+export function exploitInput(state: Pick<AppState, 'persisted' | 'snapshot' | 'resort'>): ExploitInput {
+  const opens = Object.values(state.snapshot?.hours ?? {}).map((h) => h.open);
+  return {
+    log: state.persisted.day.log,
+    must: state.persisted.wishes.filter(([, p]) => p === 'must').map(([id]) => id),
+    openAt: opens.length > 0 ? Math.min(...opens) : null,
+    parkCount: state.resort.parks.length,
+  };
+}
+
 export interface AppState {
   readonly persisted: PersistedState;
   readonly resort: ResortView;
@@ -90,6 +102,8 @@ export interface AppState {
   readonly mapFocus: string | null;
   /** List received through a link, waiting for the visitor's choice. */
   readonly pendingShare: SharedList | null;
+  /** Exploits just won, celebrated for a few seconds. */
+  readonly celebration: { readonly key: string; readonly titles: readonly string[] } | null;
 }
 
 /** A day to come, as offered for preparation. */
@@ -180,6 +194,7 @@ export class AppStore {
       prepDate: null,
       mapFocus: null,
       pendingShare: null,
+      celebration: null,
     };
     this.state = { ...this.state, now: this.clockNow() };
   }
@@ -775,8 +790,16 @@ export class AppStore {
       at: this.state.now,
       waitMin: Math.max(0, Math.min(600, Math.round(step.waitMin))),
       walkMin: Math.max(0, Math.min(240, Math.round(step.walkMin))),
+      park: safeId(step.position.park),
     };
+    const before = new Set(exploits(exploitInput(this.state)).filter((x) => x.done).map((x) => x.id));
     this.patchDay({ log: [...this.state.persisted.day.log, entry].slice(-LOG_MAX) });
+    const won = exploits(exploitInput(this.state)).filter((x) => x.done && !before.has(x.id));
+    if (won.length > 0) this.set({ celebration: { key: `${entry.id}:${entry.at}`, titles: won.map((x) => x.title) } });
+  }
+
+  endCelebration(): void {
+    if (this.state.celebration) this.set({ celebration: null });
   }
 
   /** Records the Carte Facilité registration, with the return time given by the Cast Member. */

@@ -242,6 +242,11 @@ def run(browser: Browser) -> None:
         expect(stamps.first).to_contain_text(state["first"])
         expect(page.locator(".carnet-sum")).to_contain_text("1 attraction")
         shot(page, "02b-carnet")
+        # The new ticket takes the focus, and the first exploit is celebrated (status message).
+        expect(page.locator("#next-title")).to_be_focused()
+        expect(page.locator(".celebration-region[role=status]")).to_contain_text("Premier tampon")
+        expect(page.get_by_role("list", name="Tampons du jour")).to_be_visible()
+        expect(page.locator(".medal-won", has_text="Premier tampon")).to_have_count(1)
 
     @scenario("US5 Plan : arrivée au spectacle avant l'heure, marge comprise")
     def s5():

@@ -80,6 +80,8 @@ export interface LogEntry {
   /** Estimated minutes, as planned at the time (not measured). */
   readonly waitMin: number;
   readonly walkMin: number;
+  /** Park of the destination where it was done (exploit « Deux parcs »), when known. */
+  readonly park: string | null;
 }
 
 /** A ride or show the visitor added (manual mode, or anything missing from the feed). */
@@ -463,7 +465,7 @@ function parseLog(v: unknown): LogEntry[] {
     const at = epoch(e.at);
     const waitMin = int(e.waitMin, 0, 600);
     const walkMin = int(e.walkMin, 0, 240);
-    if (id && kind && name && at !== null && waitMin !== null && walkMin !== null) out.push({ id, kind, name, at, waitMin, walkMin });
+    if (id && kind && name && at !== null && waitMin !== null && walkMin !== null) out.push({ id, kind, name, at, waitMin, walkMin, park: safeId(e.park) });
   }
   return out;
 }

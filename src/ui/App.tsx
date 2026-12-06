@@ -6,6 +6,8 @@ import { useAppState, useStore } from './context';
 import type { Tab } from './context';
 import { BrandMark, IconGroup, IconList, IconMap, IconNow, IconRoute } from './components/Icons';
 import { ReportDialog } from './components/ReportDialog';
+import { Celebration } from './components/Celebration';
+import { ParkBanner } from './components/ParkBanner';
 import { ShareOffer, useShareLink } from './components/ShareOffer';
 import { AboutScreen } from './screens/AboutScreen';
 import { ListScreen } from './screens/ListScreen';
@@ -156,8 +158,10 @@ export function App() {
           <button class="btn btn-small btn-quiet help-link" type="button" aria-current={tab === 'about' ? 'page' : undefined} onClick={() => setTab('about')}>
             Aide et avis
           </button>
-          <StatusLine />
         </div>
+        <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`}>
+          <StatusLine />
+        </ParkBanner>
       </header>
       {!onboarding && (
         <nav class="tabbar" id="navigation" aria-label="Navigation principale">
@@ -181,6 +185,7 @@ export function App() {
         )}
         {!onboarding && <Alerts />}
         <ShareOffer />
+        {!onboarding && <Celebration />}
         {tab === 'about' ? (
           <AboutScreen go={setTab} onboarding={onboarding} />
         ) : onboarding ? (
