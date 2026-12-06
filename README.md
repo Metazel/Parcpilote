@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.13.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.14.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -21,7 +21,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
 | Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
-| Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
+| Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
 | Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
 | Je teste et je donne mon avis | **« Aide et avis »** (en haut de l'écran) : mode d'emploi en quatre étapes, essai sans visite (démo Disneyland Paris), message d'avis avec informations techniques facultatives et affichées, envoyé par le testeur lui-même (partage du téléphone ou copier-coller). |
@@ -50,8 +50,10 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 ## Habillage et accessibilité
 
 - **Le billet** : la prochaine étape se présente comme un billet d'attraction (bandeau à la couleur du parc, perforation, chiffres en grand). Le reste de l'interface reste sobre ; les couleurs des parcs ne servent qu'à structurer (bandeau, tracé du plan, repères de zone).
-- **La fête foraine, avec retenue** : une guirlande de fanions en haut de page, un pictogramme par type d'étape (grande roue pour les attractions, étoile pour les spectacles, éclair pour Premier Access, billet pour la Carte Facilité, couverts pour les repas) sur le billet et le tracé du plan, l'intensité des attractions (douce, familiale, sensations) en couleur et en toutes lettres, « Incontournable » en jaune comme le bouton principal.
-- **Le carnet du jour** : chaque attraction ou spectacle fait laisse un tampon daté (encre à la couleur du type d'étape, légère inclinaison fixe), des cases vides montrent ce qui reste au programme. Le tampon s'imprime d'un coup quand on touche « Attraction faite », sauf si l'appareil demande de couper les animations.
+- **Le parc visité en tête d'écran** : un bandeau à son ciel et à son effigie, dessin original de ce que le lieu évoque (château de conte, hutte gauloise, montgolfière, cristal futuriste, forêt, grand huit, lac et montagnes, grande roue, phare et palmier, donjon, bulle de bande dessinée). Aucun logo, mascotte ni personnage des parcs n'est reproduit : ils appartiennent à leurs propriétaires. L'effigie s'anime à l'arrivée sur le parc puis s'arrête (moins de 5 secondes).
+- **La fête foraine** : un pictogramme par type d'étape (grande roue pour les attractions, étoile pour les spectacles, éclair pour Premier Access, billet pour la Carte Facilité, couverts pour les repas) sur le billet et le tracé du plan, l'intensité des attractions (douce, familiale, sensations) en couleur et en toutes lettres, « Incontournable » en jaune comme le bouton principal.
+- **Le carnet du jour** : chaque attraction ou spectacle fait laisse un tampon daté (encre à la couleur du type d'étape, légère inclinaison fixe), des cases vides montrent ce qui reste au programme. Le tampon s'imprime avec une gerbe de confettis quand on touche « Attraction faite », et le billet suivant glisse en place (le focus clavier le suit).
+- **Les exploits du jour** : premier tampon, lève-tôt, en rythme (5), infatigable (10), aux premières loges (2 spectacles), mission accomplie (tous les incontournables), deux parcs. Une médaille et des confettis saluent chaque exploit quelques secondes au-dessus des onglets (message annoncé aux lecteurs d'écran). Toutes les animations sont coupées si l'appareil le demande.
 - **Typographies auto-hébergées** (licence OFL, aucune requête vers un tiers) : Bricolage Grotesque pour les titres et les chiffres, Atkinson Hyperlegible Next pour le texte, dessinée pour les personnes malvoyantes.
 - **Adaptatif** : barre d'onglets en bas sur téléphone, navigation latérale et mises en page sur deux colonnes à partir de 1000 px ; thèmes clair et sombre ; mode contraste élevé de Windows.
 - **RGAA 4.1** : liens d'évitement, titre de page par vue, hiérarchie de titres, focus visible, erreurs de saisie liées au champ avec focus, liens « nouvelle fenêtre » annoncés, texte à 200 % et espacement du texte augmenté sans perte, aucun défilement horizontal à 320 px, cibles tactiles de 44 px, animations coupées si l'appareil le demande. Contrastes vérifiés par calcul (texte ≥ 7:1, texte secondaire ≥ 4,5:1, commandes ≥ 3:1). Vérifié automatiquement à chaque version (axe-core WCAG 2.2 AA en clair et sombre, sur téléphone et grand écran, et 10 scénarios RGAA dédiés) ; conformité non auditée par un tiers.
@@ -113,7 +115,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 193 tests unitaires, `npm audit` |
+| `verify` | types, lint, 196 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 58 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { exploits } from '../src/domain/exploits';
 import { DEFAULT_PROFILE, LOG_MAX, STORAGE_KEY, loadState, type LogEntry } from '../src/state/storage';
 import { AppStore } from '../src/state/store';
 import { dayText, daySummary } from '../src/ui/components/Carnet';
 import { MemoryStorage, at } from './helpers';
 
-const entry = (over: Partial<LogEntry>): LogEntry => ({ id: 'dlp-buzz', kind: 'ride', name: 'Buzz Lightyear', at: at(10), waitMin: 20, walkMin: 5, ...over });
+const entry = (over: Partial<LogEntry>): LogEntry => ({ id: 'dlp-buzz', kind: 'ride', name: 'Buzz Lightyear', at: at(10), waitMin: 20, walkMin: 5, park: 'dlp', ...over });
 
 describe('Carnet du jour: what was done today', () => {
   async function demo() {
@@ -22,7 +23,7 @@ describe('Carnet du jour: what was done today', () => {
     const step = s.getState().plan!.steps[0]!;
     s.completeStep(step);
     const [e] = s.getState().persisted.day.log;
-    expect(e).toEqual({ id: step.targetId, kind: step.kind, name: step.name, at: at(10), waitMin: Math.round(step.waitMin), walkMin: Math.round(step.walkMin) });
+    expect(e).toEqual({ id: step.targetId, kind: step.kind, name: step.name, at: at(10), waitMin: Math.round(step.waitMin), walkMin: Math.round(step.walkMin), park: step.position.park });
     expect(loadState(storage, at(11)).day.log).toHaveLength(1);
     // A new day starts an empty carnet.
     expect(loadState(storage, at(10) + 24 * 3_600_000).day.log).toEqual([]);
@@ -61,5 +62,46 @@ describe('Carnet du jour: what was done today', () => {
     expect(text).toContain('10:00 Buzz Lightyear');
     expect(text).toContain('12:30 Déjeuner');
     expect(daySummary([entry({}), entry({ at: at(11) })])).toMatch(/^2 attractions,/);
+  });
+});
+
+describe('exploits of the day', () => {
+  const e = (id: string, kind: string, hh: number, mm = 0, park: string | null = 'dlp') => ({ id, kind, at: at(hh, mm), park });
+
+  it('are won from the day log only', () => {
+    const list = exploits({
+      log: [e('a', 'ride', 9, 50), e('b', 'ride', 11), e('s1', 'show', 12), e('s2', 'show', 15), e('c', 'pa', 16, 0, 'daw')],
+      must: ['a', 'c'],
+      openAt: at(9, 30),
+      parkCount: 2,
+    });
+    const won = Object.fromEntries(list.map((x) => [x.id, x.done]));
+    expect(won).toEqual({ premier: true, 'leve-tot': true, cinq: false, dix: false, spectateur: true, mission: true, 'deux-parcs': true });
+  });
+
+  it('need what they say, and « Deux parcs » only where there are two', () => {
+    const list = exploits({ log: [e('a', 'ride', 11)], must: ['a', 'b'], openAt: at(9, 30), parkCount: 1 });
+    const won = Object.fromEntries(list.map((x) => [x.id, x.done]));
+    expect(won).toEqual({ premier: true, 'leve-tot': false, cinq: false, dix: false, spectateur: false, mission: false });
+    expect(exploits({ log: [], must: [], openAt: null, parkCount: 1 }).every((x) => !x.done)).toBe(true);
+    const ten = Array.from({ length: 10 }, (_, i) => e(`r${i}`, 'ride', 10 + i));
+    expect(exploits({ log: ten, must: [], openAt: null, parkCount: 1 }).filter((x) => x.done).map((x) => x.id)).toEqual(['premier', 'cinq', 'dix']);
+  });
+
+  it('a newly won exploit is celebrated once', async () => {
+    const s = new AppStore({ storage: new MemoryStorage(), fetchFn: null, realNow: () => at(10) });
+    await s.refresh();
+    s.saveProfile(DEFAULT_PROFILE);
+    s.setWish('dlp-peter-pan', 'must');
+    s.setWish('dlp-buzz', 'nice');
+    s.completeStep(s.getState().plan!.steps[0]!);
+    expect(s.getState().celebration?.titles).toContain('Premier tampon');
+    s.endCelebration();
+    expect(s.getState().celebration).toBeNull();
+    const next = s.getState().plan!.steps.find((st) => st.kind === 'ride');
+    if (next) {
+      s.completeStep(next);
+      expect(s.getState().celebration?.titles ?? []).not.toContain('Premier tampon');
+    }
   });
 });

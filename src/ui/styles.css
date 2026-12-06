@@ -191,8 +191,6 @@ body {
 }
 
 body {
-  /* Fairground bunting along the top of the page: the only decoration, scrolls away with it. */
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 26'%3E%3Cpath d='M0 3Q48 10 96 3' fill='none' stroke='%2377739a' stroke-width='1.2'/%3E%3Cpath d='M4 5.6h16l-8 14z' fill='%23ad1457'/%3E%3Cpath d='M28 8.6h16l-8 14z' fill='%23f2b10f'/%3E%3Cpath d='M52 8.6h16l-8 14z' fill='%235b3cc4'/%3E%3Cpath d='M76 5.6h16l-8 14z' fill='%230a6b62'/%3E%3C/svg%3E") repeat-x 0 0 / 96px 26px, var(--ground);
   font-family: var(--font-text);
   font-size: 100%;
   line-height: 1.5;
@@ -335,7 +333,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding-block: 34px 12px;
+  padding-block: 14px 12px;
 }
 
 .brand {
@@ -2375,4 +2373,390 @@ textarea {
 .segmented.joined input[value='must']:checked + span {
   background: var(--brass);
   color: var(--on-brass);
+}
+
+/* ---- park banner: the visited park's sky and emblem ----------------------- */
+
+.topbar {
+  row-gap: 12px;
+}
+
+.park-banner {
+  position: relative;
+  flex: 1 1 100%;
+  min-height: 128px;
+  padding: 16px 18px;
+  overflow: hidden;
+  border-radius: var(--r-ticket);
+  /* Darkest sky on the left, under the text (white text >= 7:1 there). */
+  background: linear-gradient(100deg, var(--sky-1) 0%, var(--sky-1) 38%, var(--sky-2) 100%);
+  color: #ffffff;
+  box-shadow: var(--shadow);
+  isolation: isolate;
+}
+
+.park-emblem {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 112%;
+  max-width: 64%;
+  z-index: -1;
+}
+
+.park-banner-text {
+  position: relative;
+  max-width: 58%;
+}
+
+.park-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-xl);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.park-place {
+  margin: 4px 0 12px;
+  font-size: var(--fs-s);
+  color: rgb(255 255 255 / 0.88);
+}
+
+.park-banner .status {
+  color: var(--ink);
+}
+
+/* Emblems come alive when the park is chosen, then stand still (moving parts stop within
+   5 seconds, WCAG 2.2.2); nothing moves if the device asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .em-twinkle circle {
+    animation: em-twinkle 1.2s ease-in-out 3;
+  }
+
+  .em-float {
+    animation: em-float 1.6s ease-in-out 2;
+  }
+
+  .em-sun {
+    animation: em-sun 3s ease-in-out 1;
+  }
+
+  .em-spin {
+    animation: em-spin 4s ease-in-out 1;
+  }
+
+  .em-wave {
+    animation: em-wave 0.8s ease-in-out 4;
+  }
+
+  .park-emblem {
+    animation: em-rise 700ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  }
+}
+
+@keyframes em-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+@keyframes em-twinkle {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes em-float {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes em-sun {
+  to {
+    transform: rotate(90deg);
+  }
+}
+
+@keyframes em-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes em-wave {
+  50% {
+    transform: skewY(-8deg) scaleX(0.9);
+  }
+}
+
+/* ---- the ticket slides in when the next step changes ----------------------- */
+
+.sign-title:focus {
+  outline: none;
+}
+
+.sign-title:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ticket {
+    animation: ticket-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+  }
+}
+
+@keyframes ticket-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) rotate(-1.2deg);
+  }
+}
+
+/* ---- confetti burst (a stamp or a medal just won) ------------------------- */
+
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  display: none;
+}
+
+.burst i {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+}
+
+.burst i:nth-child(3n) {
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .burst {
+    display: block;
+  }
+
+  .burst i {
+    animation: burst 800ms cubic-bezier(0.1, 0.8, 0.3, 1) 150ms both;
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateY(0) scale(0.6);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) rotate(140deg) scale(1);
+  }
+}
+
+/* ---- exploits: medals --------------------------------------------------- */
+
+.medals-title {
+  margin: 20px 0 8px;
+  font-size: var(--fs-m);
+}
+
+.medals {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px 12px;
+}
+
+.medal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.medal-disc {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 48px;
+}
+
+.medal-disc svg {
+  display: block;
+}
+
+.medal-ribbon {
+  fill: var(--surface-2);
+}
+
+.medal-coin {
+  fill: none;
+  stroke: var(--ctl);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.medal-star {
+  fill: var(--surface-2);
+}
+
+.medal-won .medal-ribbon {
+  fill: var(--line-dlp);
+}
+
+.medal-won .medal-coin {
+  fill: var(--brass);
+  stroke: color-mix(in srgb, var(--brass) 60%, #8a4b00);
+  stroke-dasharray: none;
+}
+
+.medal-won .medal-star {
+  fill: #ffffff;
+}
+
+.medal-text {
+  display: grid;
+  min-width: 0;
+}
+
+.medal-name {
+  font-weight: 750;
+  font-size: var(--fs-s);
+  line-height: 1.2;
+}
+
+.medal-how {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  line-height: 1.3;
+}
+
+.medal:not(.medal-won) .medal-name {
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .medal-fresh svg {
+    animation: medal-pop 600ms cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
+  }
+}
+
+@keyframes medal-pop {
+  0% {
+    transform: scale(0.3) rotate(-30deg);
+  }
+  60% {
+    transform: scale(1.25) rotate(8deg);
+  }
+}
+
+.medals {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+
+/* ---- celebration toast ------------------------------------------------- */
+
+.celebration-region {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom));
+  z-index: 30;
+  width: min(92vw, 420px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.celebration {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 18px;
+  background: var(--ticket);
+  color: var(--ticket-ink);
+  box-shadow: 0 12px 32px -10px rgb(27 22 64 / 0.55);
+  pointer-events: auto;
+}
+
+.celebration > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.celebration-medal {
+  position: relative;
+  flex: none;
+}
+
+.celebration-medal svg {
+  display: block;
+}
+
+.celebration-kicker {
+  font-size: var(--fs-xs);
+  color: var(--ticket-ink-2);
+}
+
+.celebration-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-l);
+  line-height: 1.15;
+}
+
+.celebration-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.celebration-close:focus-visible {
+  outline: 3px solid var(--brass);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .celebration {
+    animation: celebration-in 520ms cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+  }
+
+  .celebration-medal svg {
+    animation: medal-pop 700ms cubic-bezier(0.2, 0.9, 0.3, 1.5) 120ms both;
+  }
+}
+
+@keyframes celebration-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.92);
+  }
+}
+
+@media (min-width: 1000px) {
+  .celebration-region {
+    bottom: 24px;
+  }
 }

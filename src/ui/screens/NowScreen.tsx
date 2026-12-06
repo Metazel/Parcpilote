@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../../domain/time';
 import type { PlanStep } from '../../domain/types';
 import { useAppState, useStore } from '../context';
@@ -98,8 +98,24 @@ function EasyAccessForm({ step }: { step: PlanStep }) {
   );
 }
 
+/**
+ * The ticket is replaced (and slides in) when the next step changes. When that change comes
+ * from one of its own buttons, keyboard and screen reader users land on the new title.
+ */
+let refocusTicket = false;
+
 function NextSign({ step, now, report, go }: { step: PlanStep; now: number; report: (id: string) => void; go: (tab: Tab) => void }) {
   const store = useStore();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (refocusTicket) titleRef.current?.focus();
+    refocusTicket = false;
+  }, []);
+  const act = (fn: () => void) => () => {
+    refocusTicket = true;
+    setTimeout(() => (refocusTicket = false), 1000);
+    fn();
+  };
   const state = useAppState();
   const place = step.targetId ? state.catalog.get(step.targetId) : undefined;
   const meal = step.kind === 'meal' ? step.meal : null;
@@ -118,7 +134,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
         </p>
       </div>
       <div class="ticket-main">
-        <h1 id="next-title" class="sign-title">
+        <h1 id="next-title" class="sign-title" ref={titleRef} tabIndex={-1}>
           {meal ? (step.targetId ? step.name : MEAL_SLOT_LABEL[meal.slot]) : stepTitle(step)}
         </h1>
         <p class="sign-where">
@@ -201,16 +217,16 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
       {late && <p class="queue-note">Départ conseillé dépassé : y aller maintenant reste possible si vous vous pressez.</p>}
       {booking && <EasyAccessForm step={step} />}
       {!booking && (
-        <button class="btn btn-primary btn-block" type="button" onClick={() => store.completeStep(step)}>
+        <button class="btn btn-primary btn-block" type="button" onClick={act(() => store.completeStep(step))}>
           {doneLabel(step)}
         </button>
       )}
       <div class="ticket-actions">
-        <button class="btn btn-quiet" type="button" onClick={() => store.skipStep(step)}>
+        <button class="btn btn-quiet" type="button" onClick={act(() => store.skipStep(step))}>
           Passer
         </button>
         {step.targetId && !meal && !booking && (
-          <button class="btn btn-quiet" type="button" onClick={() => store.postpone(step.targetId)} aria-label={`Plus tard : ${stepTitle(step)} revient dans le plan dans une heure`}>
+          <button class="btn btn-quiet" type="button" onClick={act(() => store.postpone(step.targetId))} aria-label={`Plus tard : ${stepTitle(step)} revient dans le plan dans une heure`}>
             Plus tard
           </button>
         )}
@@ -490,7 +506,7 @@ export function NowScreen({ go, report }: Props) {
       <div class="now-main">
       <PauseBanner />
       {first ? (
-        <NextSign step={first} now={now} report={report} go={go} />
+        <NextSign key={`${first.kind}:${first.targetId}:${first.rep}`} step={first} now={now} report={report} go={go} />
       ) : (
         <div class="empty">
           <h1>{parkClosed ? (state.resort.parks.length > 1 ? 'Les parcs sont fermés' : 'Le parc est fermé') : 'Rien d’autre de faisable'}</h1>
