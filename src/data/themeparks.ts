@@ -1,4 +1,5 @@
 import { haversineM } from '../domain/geo';
+import { HEIGHT_MAX_CM, HEIGHT_MIN_CM, type FactsPart } from '../domain/rideFacts';
 import { parkDateKey, parkWallTime } from '../domain/time';
 import type { CompactSight } from '../domain/walkGraph';
 import type {
@@ -528,4 +529,85 @@ function mergeOpenings(perPark: ReadonlyArray<readonly [ParkId, ReadonlyMap<stri
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .slice(0, 60)
     .map(([dateKey, hours]) => ({ dateKey, hours }));
+}
+
+// ---- ride facts from entity documents ---------------------------------------
+
+/** Heights published in an entity document (cm); 0 = stated as « none », null = absent or not credible. */
+export interface EntityFacts {
+  readonly minimum: number | null;
+  readonly alone: number | null;
+  readonly maximum: number | null;
+  readonly transport: boolean;
+}
+
+/** A height field: 0 stays 0 (stated as none), a credible person height is kept, anything else is dropped. */
+function heightField(v: unknown): number | null {
+  if (v === 0) return 0;
+  return typeof v === 'number' && Number.isInteger(v) && v >= HEIGHT_MIN_CM && v <= HEIGHT_MAX_CM ? v : null;
+}
+
+export function parseEntityFacts(json: unknown): EntityFacts | null {
+  if (!isRecord(json) || json.entityType !== 'ATTRACTION') return null;
+  return {
+    minimum: heightField(json.minimumHeight),
+    alone: heightField(json.minimumHeightUnaccompanied),
+    maximum: heightField(json.maximumHeight),
+    transport: json.attractionType === 'TRANSPORT',
+  };
+}
+
+/**
+ * What the published figures mean, read cautiously (seen on the real feeds, December 2026):
+ * - two different figures (Gardaland): minimum with an adult, and height to ride alone;
+ * - the same figure twice (Nigloland, even on toddler rides): only the height to ride alone;
+ * - a figure with « alone » stated as 0 (Nigloland thrill rides): a hard minimum;
+ * - a single figure (Europa-Park, Parc Astérix, even on carousels): unclear, never a hard limit.
+ */
+export function factsFromEntity(e: EntityFacts): FactsPart | null {
+  const part: { -readonly [K in keyof FactsPart]: FactsPart[K] } = {};
+  const min = e.minimum !== null && e.minimum > 0 ? e.minimum : null;
+  const alone = e.alone !== null && e.alone > 0 ? e.alone : null;
+  if (min !== null && alone !== null) {
+    if (alone > min) Object.assign(part, { minHeightCm: min, aloneHeightCm: alone });
+    else if (alone === min) part.aloneHeightCm = alone;
+    else part.unclearHeightCm = min;
+  } else if (min !== null) {
+    if (e.alone === 0) part.minHeightCm = min;
+    else part.unclearHeightCm = min;
+  } else if (alone !== null) {
+    part.aloneHeightCm = alone;
+  }
+  if (e.maximum !== null && e.maximum > 0) part.maxHeightCm = e.maximum;
+  if (e.transport) part.type = 'transport';
+  return Object.keys(part).length > 0 ? part : null;
+}
+
+/** Requests in flight at once: polite to a free service, still done in seconds. */
+const FACTS_CONCURRENCY = 3;
+export const MAX_FACTS_ENTITIES = 250;
+
+/**
+ * Reads the entity document of each ride (one request each), for parks that publish heights.
+ * Failures are skipped: a ride without facts stays « to check ». Stops early when `signal` aborts.
+ */
+export async function fetchEntityFacts(fetchFn: FetchFn, entityIds: readonly string[], signal?: AbortSignal): Promise<Map<string, EntityFacts>> {
+  const out = new Map<string, EntityFacts>();
+  const queue = entityIds.slice(0, MAX_FACTS_ENTITIES);
+  let failures = 0;
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (signal?.aborted || failures >= 10) return;
+      const safe = safeId(id);
+      if (!safe) continue;
+      try {
+        const facts = parseEntityFacts(await getJson(fetchFn, `/entity/${encodeURIComponent(safe)}`));
+        if (facts) out.set(safe, facts);
+      } catch {
+        failures++;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: FACTS_CONCURRENCY }, worker));
+  return out;
 }

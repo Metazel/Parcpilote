@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.17.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.18.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -17,7 +17,8 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Je programme une visite à venir | **Plan → Jour** : plan prévisionnel du jour choisi parmi les ouvertures publiées (sinon les deux semaines à venir, horaires habituels à vérifier), avec des attentes estimées d'après une journée type. La journée en cours n'est pas modifiée. Le jour J, le plan suit les attentes en direct. |
 | Un parc ou deux | Disneyland Paris : deux parcs et parc de départ. Le prévisionnel montre ce qui tient dans la journée et ce qui n'y tient pas, avec la raison. |
 | Manger au parc, au restaurant ou non | Groupe : déjeuner et dîner sur le pouce, à table (avec réservation), en pique-nique ou sans pause, repris dans le prévisionnel. |
-| Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces et accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. |
+| Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
+| Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
 | Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
@@ -105,6 +106,7 @@ e2e/        recette navigateur (Playwright)
 - Géolocalisation optionnelle, traitée uniquement sur l'appareil ; signalements locaux. Le serveur de tuiles voit la zone de carte affichée (inhérent à toute carte en ligne), jamais la position GPS.
 - Lien de liste partagée : tout est après « # » (jamais envoyé au site), seuls le parc et des identifiants d'attraction y figurent ; le téléphone qui le reçoit le valide entièrement (parc connu, identifiants sûrs, 150 au plus, priorités et répétitions bornées), le retire aussitôt de l'adresse et ne change rien sans l'accord du visiteur.
 - Notifications : permission demandée seulement quand le visiteur active les rappels.
+- Fiches d'attraction : précisions de la famille et tailles du flux gardées sur le téléphone (clés `parcpilote:fiches` et `parcpilote:fiches-flux`), validées à la relecture (types connus, tailles de 60 à 210 cm, âge de 0 à 18 ans, 400 attractions par parc au plus), effacées par « Effacer toutes mes données ». Requêtes du flux limitées à 3 à la fois et arrêtées après 10 échecs.
 - Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
 - Workflow « Données OpenStreetMap » (le 3 du mois) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
 - Hébergement recommandé : HTTPS statique, avec en en-têtes HTTP la même CSP plus `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` et `Referrer-Policy: no-referrer`.
@@ -117,9 +119,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 220 tests unitaires, `npm audit` |
+| `verify` | types, lint, 239 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 66 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 67 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -155,7 +157,7 @@ Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s 
 
 - **Plans OpenStreetMap** : lus sur le site (copie mensuelle). Si la copie manque ou a plus de 120 jours, l'application revient à Overpass, souvent saturé : elle patiente 60 s et réessaie après 30 s, 2 min, puis toutes les 5 min. Sans plan, les marches sont estimées à vol d'oiseau, sans toilettes ni points d'eau. La version « fichier unique » n'a pas de copie du site.
 
-- Hors Disneyland Paris, tailles minimales et durées ne sont pas publiées par les flux : le filtrage par taille ne s'applique pas, la durée d'une attraction est estimée à 5 min. Les aires de pique-nique viennent d'OpenStreetMap ; celles à plus de 250 m des attractions sont supposées hors du parc (retour compté). Vérifiez le règlement du parc.
+- Type et tailles des attractions (0.18.0) : Disneyland Paris a son référentiel ; ailleurs, le type vient du référentiel ParcPilote (écrit par ParcPilote, jamais copié du site d'un parc, sans aucune taille), d'OpenStreetMap ou de la famille. Les tailles viennent du flux pour Parc Astérix, Europa-Park, Gardaland et Nigloland (lues une fois par mois, une requête par attraction) ; Futuroscope, Walibi et PortAventura n'en publient pas. Un chiffre du flux est toujours « à vérifier sur place » ; seul un minimum clairement indiqué écarte une attraction du plan ; un chiffre seul (Europa-Park, Astérix, même sur un carrousel) est montré, jamais appliqué. La durée d'une attraction hors Disneyland Paris reste estimée à 5 min. Les aires de pique-nique viennent d'OpenStreetMap ; celles à plus de 250 m des attractions sont supposées hors du parc (retour compté). Vérifiez le règlement du parc.
 - Puy du Fou et Parc Spirou : aucune source publique de temps d'attente ni de programme, et pas d'autorisation de reprise du programme du Puy du Fou ; l'import repose sur le texte que le visiteur copie lui-même. Tout ce qui est estimé est indiqué comme tel.
 - Import du programme : la reconnaissance du texte d'une photo dépend du téléphone ; l'analyse tolère une faute de lecture par mot mais peut se tromper sur un programme très mis en page, d'où l'aperçu à vérifier. Une fermeture importée compte 30 min, comme un signalement.
 - Tailles minimales, durées, positions et options de file du référentiel sont **indicatives** ; l'API remplace positions, statuts et files en mode direct.

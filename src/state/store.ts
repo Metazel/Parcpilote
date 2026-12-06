@@ -1,4 +1,8 @@
 import { seedCatalog } from '../data/catalog';
+import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
+import { refLayer } from '../data/rideRef';
+import { enrichCatalog, factsOf, type FactsPart } from '../domain/rideFacts';
+import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
 import { buildPois } from '../data/pois';
 import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
@@ -6,9 +10,9 @@ import { type ExploitInput, exploits } from '../domain/exploits';
 import { SCORES_KEY } from '../games/scores';
 import { safeId } from '../data/validate';
 import { curatedParks, demoSnapshot } from '../data/demo';
-import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
+import { DESTINATIONS, FEED_HEIGHTS, type DestinationDef, type DestinationId, destination } from '../data/destinations';
 import { cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot } from '../data/manual';
-import { type FetchFn, LiveDataError, type LiveBundle, type Opening, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
+import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Opening, fetchEntityFacts, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
@@ -170,6 +174,12 @@ export class AppStore {
   private readonly firedAlerts = new Set<string>();
   private officialRestaurants: ReadonlyArray<{ park: ParkId; id: string; name: string; lat: number; lon: number }> = [];
   private osmData: ReturnType<typeof parseCompactOsm> = null;
+  /** The visitor's notes on rides (type, heights, age), per destination. */
+  private visitorFacts: VisitorFacts = {};
+  /** Heights read from the feed's ride documents, for `entityFactsDest`. */
+  private entityFacts: ReadonlyMap<string, EntityFacts> | null = null;
+  private entityFactsDest = '';
+  private entityFactsLoading = '';
   /** Sequence number of the latest plan request: older answers are ignored. */
   private planSeq = 0;
 
@@ -200,7 +210,8 @@ export class AppStore {
       pendingShare: null,
       celebration: null,
     };
-    this.state = { ...this.state, now: this.clockNow() };
+    this.visitorFacts = loadVisitorFacts(deps.storage);
+    this.state = { ...this.state, now: this.clockNow(), catalog: this.withFacts(this.state.catalog, def.id) };
   }
 
   /** Parks known before any data arrives: curated, manual, or from the last download. */
@@ -231,6 +242,8 @@ export class AppStore {
   };
 
   private set(patch: Partial<AppState>): void {
+    // Every catalogue that enters the state carries the ride facts known for its destination.
+    if (patch.catalog) patch = { ...patch, catalog: this.withFacts(patch.catalog, (patch.resort ?? this.state.resort).def.id) };
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn();
   }
@@ -361,6 +374,7 @@ export class AppStore {
       if (wasFallback) this.pushAlert('live-back', 'info', 'Données en direct rétablies.');
       this.useSnapshot(bundle.snapshot);
       if (this.osmDest !== def.id) void this.loadOsm();
+      void this.loadEntityFacts();
     } catch (e) {
       if (def.id !== this.def.id) return;
       this.liveFailures++;
@@ -517,9 +531,69 @@ export class AppStore {
       return;
     }
     const placed = withSights(def, this.state.catalog, data.sights, this.state.resort.parks);
-    if (placed) this.set({ catalog: placed });
+    // Re-enriched even when nothing moved: the map may bring ride types.
+    this.set({ catalog: placed ?? this.state.catalog });
     this.rebuildPois();
     this.recompute();
+  }
+
+  // ---- ride facts -------------------------------------------------------------
+
+  private withFacts(catalog: ReadonlyMap<string, Place>, dest: DestinationId): Map<string, Place> {
+    return enrichCatalog(catalog, {
+      visitor: new Map(Object.entries(this.visitorFacts[dest] ?? {})),
+      ref: refLayer(dest, catalog),
+      osm: this.osmDest === dest ? osmLayer(catalog, this.osmData?.facts) : new Map(),
+      feed: this.entityFacts && this.entityFactsDest === dest ? feedLayer(catalog, this.entityFacts) : new Map(),
+    });
+  }
+
+  /** Heights published in each ride's own document: from the phone's copy, else one request per ride. */
+  private async loadEntityFacts(): Promise<void> {
+    const def = this.def;
+    if (!FEED_HEIGHTS.has(def.id) || this.entityFactsDest === def.id || this.entityFactsLoading === def.id) return;
+    const real = this.deps.realNow();
+    const cached = loadFeedFacts(this.deps.storage, def.id, real);
+    if (cached) {
+      this.useEntityFacts(def.id, cached);
+      return;
+    }
+    const ids = feedRideEntities(this.state.catalog);
+    if (!this.deps.fetchFn || ids.length === 0) return;
+    this.entityFactsLoading = def.id;
+    try {
+      const facts = await fetchEntityFacts(this.deps.fetchFn, ids);
+      // Keep a copy only when most rides answered: a bad connection must not hide heights for a month.
+      if (facts.size >= ids.length / 2) saveFeedFacts(this.deps.storage, def.id, facts, real);
+      if (def.id === this.def.id && facts.size > 0) this.useEntityFacts(def.id, facts);
+    } finally {
+      if (this.entityFactsLoading === def.id) this.entityFactsLoading = '';
+    }
+  }
+
+  private useEntityFacts(dest: DestinationId, facts: ReadonlyMap<string, EntityFacts>): void {
+    this.entityFacts = facts;
+    this.entityFactsDest = dest;
+    this.set({ catalog: this.state.catalog });
+    this.recompute();
+  }
+
+  /** The visitor corrects or completes a ride (null clears their notes). Returns false when refused. */
+  setRideFacts(rideId: string, part: FactsPart | null): boolean {
+    if (this.state.catalog.get(rideId)?.kind !== 'ride') return false;
+    this.visitorFacts = saveVisitorFacts(this.deps.storage, this.def.id, rideId, part);
+    this.set({ catalog: this.state.catalog });
+    this.recompute();
+    return true;
+  }
+
+  /** The visitor's notes for this park, with ride names, to join to a tester's message. */
+  visitorNotes(): Array<{ readonly name: string; readonly part: FactsPart }> {
+    const notes = this.visitorFacts[this.def.id] ?? {};
+    return Object.entries(notes).flatMap(([id, part]) => {
+      const p = this.state.catalog.get(id);
+      return p && factsOf(p) ? [{ name: p.name, part }] : [];
+    });
   }
 
   private rebuildPois(): void {
@@ -1336,7 +1410,7 @@ export class AppStore {
    * cached park data). The caller reloads the page afterwards.
    */
   forgetAll(): void {
-    const keys = [STORAGE_KEY, SCORES_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    const keys = [STORAGE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
     for (const k of keys) {
       try {
         this.deps.storage.removeItem(k);

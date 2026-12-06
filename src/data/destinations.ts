@@ -190,3 +190,9 @@ export function destination(id: string): DestinationDef {
 }
 
 export const DESTINATION_IDS = DESTINATIONS.map((d) => d.id);
+
+/**
+ * Live destinations whose feed publishes ride heights in each ride's own document (checked
+ * on the real feeds in December 2026). The others publish none: one request per ride for nothing.
+ */
+export const FEED_HEIGHTS: ReadonlySet<DestinationId> = new Set<DestinationId>(['asterix', 'europapark', 'gardaland', 'nigloland']);

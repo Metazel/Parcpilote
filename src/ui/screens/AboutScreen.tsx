@@ -3,7 +3,7 @@ import { formatHM } from '../../domain/time';
 import { ExternalLink } from '../components/ExternalLink';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
-import { FEEDBACK_KIND_LABEL, FEEDBACK_MAX_CHARS, type FeedbackKind, type TechInfo, buildFeedback, techLines } from '../feedback';
+import { FEEDBACK_KIND_LABEL, FEEDBACK_MAX_CHARS, type FeedbackKind, type TechInfo, buildFeedback, notesLines, techLines } from '../feedback';
 
 const DATA_LABEL = { live: 'en direct', offline: 'hors-ligne', demo: 'démonstration', manual: 'estimé', unavailable: 'indisponible' } as const;
 
@@ -23,11 +23,14 @@ function useTechInfo(): TechInfo {
 /** Feedback written here, sent by the tester through their own apps. */
 function Feedback() {
   const tech = useTechInfo();
+  const store = useStore();
+  const notes = notesLines(store.visitorNotes());
+  const [withNotes, setWithNotes] = useState(true);
   const [kind, setKind] = useState<FeedbackKind>('bug');
   const [message, setMessage] = useState('');
   const [withTech, setWithTech] = useState(true);
   const [status, setStatus] = useState('');
-  const text = buildFeedback(kind, message, withTech ? tech : null);
+  const text = buildFeedback(kind, message, withTech ? tech : null, withNotes ? notes : []);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const share = async () => {
@@ -77,6 +80,19 @@ function Feedback() {
           {message.length} / {FEEDBACK_MAX_CHARS} caractères
         </span>
       </div>
+      {notes.length > 0 && (
+        <>
+          <label class="toggle">
+            <input type="checkbox" checked={withNotes} onChange={(e) => setWithNotes((e.target as HTMLInputElement).checked)} aria-describedby="feedback-notes" />
+            <span>Joindre mes précisions sur les attractions ({notes.length})</span>
+          </label>
+          <ul class="hint feedback-tech" id="feedback-notes" aria-label="Précisions jointes">
+            {notes.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </>
+      )}
       <label class="toggle">
         <input type="checkbox" checked={withTech} onChange={(e) => setWithTech((e.target as HTMLInputElement).checked)} aria-describedby="feedback-tech" />
         <span>Joindre les informations techniques</span>

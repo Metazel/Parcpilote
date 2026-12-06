@@ -1,3 +1,4 @@
+import { factsOf, suitsChildren } from '../domain/rideFacts';
 import { MINUTE, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { LiveAttraction, LiveSnapshot, ParkHours, ParkId, ParkInfo, Place } from '../domain/types';
 import { typicalWait } from '../domain/waits';
@@ -66,15 +67,21 @@ export function arrivalAdvice(snapshot: LiveSnapshot, emhAccess: boolean): numbe
   return opens.length > 0 ? Math.min(...opens) - 30 * MINUTE : null;
 }
 
-/** Whether the rides carry real intensity and height data (curated list), not defaults. */
+/** Whether some rides say who they suit (curated list, referential, feed or visitor notes), not only defaults. */
 export function isGraded(catalog: ReadonlyMap<string, Place>): boolean {
-  for (const p of catalog.values()) if (p.kind === 'ride' && (p.intensity !== 1 || p.minHeightCm > 0)) return true;
+  for (const p of catalog.values()) {
+    if (p.kind !== 'ride') continue;
+    const f = factsOf(p);
+    if (f ? f.type !== null || f.intensity !== null || f.minHeightCm !== null : p.intensity !== 1 || p.minHeightCm > 0) return true;
+  }
   return false;
 }
 
-/** Suits young children: gentle, and open to the smallest member of the group. */
+/** Suits young children: gentle, and open to the smallest member of the group. Unknown rides do not. */
 export function forChildren(p: Place, smallestHeightCm: number | null): boolean {
   if (p.kind === 'show') return true;
+  const f = factsOf(p);
+  if (f) return suitsChildren(f, smallestHeightCm) === true;
   if (smallestHeightCm !== null && p.minHeightCm > smallestHeightCm) return false;
   return p.intensity === 1 || (p.intensity === 2 && p.minHeightCm <= 110);
 }

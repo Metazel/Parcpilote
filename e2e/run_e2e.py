@@ -134,6 +134,12 @@ TILE = tile_png()
 OVERPASS = json.dumps(overpass_grid())
 
 
+# Ma liste renders its far-away sections lazily (content-visibility: auto, 600 px placeholder):
+# axe would then measure targets overlapping the next section's placeholder, which nobody sees.
+# The audit lays every section out for real first.
+AXE_RUN = "(document.querySelectorAll('.land-group').forEach((s) => { s.style.contentVisibility = 'visible'; }), axe.run(document, %s))"
+
+
 def mock_api(url: str) -> dict:
     path = url.split("/v1", 1)[1]
     iso = lambda h, m=0: f"2026-10-22T{h:02d}:{m:02d}:00+02:00"  # noqa: E731
@@ -153,6 +159,10 @@ def mock_api(url: str) -> dict:
             {"id": "oziris", "name": "OzIris", "entityType": "ATTRACTION", "status": "DOWN"},
         ]},
         "/entity/p-ast/schedule": {"schedule": [{"date": "2026-10-22", "type": "OPERATING", "openingTime": iso(10), "closingTime": iso(19)}]},
+        # Ride documents (heights invented, shapes as on the real feeds): a lone figure, then a hard minimum.
+        "/entity/zeus": {"id": "zeus", "entityType": "ATTRACTION", "attractionType": "RIDE", "minimumHeight": 120},
+        "/entity/goudurix": {"id": "goudurix", "entityType": "ATTRACTION", "attractionType": "RIDE", "minimumHeight": 120, "minimumHeightUnaccompanied": 0},
+        "/entity/oziris": {"id": "oziris", "entityType": "ATTRACTION", "attractionType": "RIDE"},
         "/entity/p-dlp/children": {"children": [
             {"id": "pp", "name": "Peter Pan's Flight", "entityType": "ATTRACTION"},
             {"id": "btm", "name": "Big Thunder Mountain", "entityType": "ATTRACTION"},
@@ -422,6 +432,11 @@ def run_parks(browser: Browser) -> None:
         expect(page.get_by_role("group", name="Tonnerre de Zeus").locator(".item-meta")).to_contain_text("40 min")
         expect(page.get_by_role("group", name="OzIris").locator(".item-meta")).to_contain_text("En panne")
         assert page.get_by_role("radiogroup", name="Parc").count() == 0, "filtre de parc affiché pour un parc unique"
+        # Heights read from each ride's document: enforced when clear, otherwise to check on site.
+        expect(page.get_by_role("group", name="Goudurix").locator(".item-meta")).to_contain_text("120 cm min.")
+        expect(page.get_by_role("group", name="Goudurix").locator(".item-meta")).to_contain_text("À vérifier sur place")
+        expect(page.get_by_role("group", name="Tonnerre de Zeus").locator(".item-meta")).to_contain_text("120 cm indiqués")
+        expect(page.get_by_role("group", name="OzIris").locator(".item-meta")).to_contain_text("Type et taille non renseignés")
         set_priority(page, "Tonnerre de Zeus", "Incontournable")
         set_priority(page, "Goudurix", "Si possible")
         tab(page, "Maintenant")
@@ -478,7 +493,7 @@ def run_parks(browser: Browser) -> None:
             tab(page, name)
             page.wait_for_timeout(150)
             page.add_script_tag(content=axe)
-            res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+            res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
             for v in res["violations"]:
                 if v["impact"] in ("serious", "critical", "moderate"):
                     problems.append(f"{name}: {v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}")
@@ -514,7 +529,7 @@ def run_parks(browser: Browser) -> None:
         problems = []
         for _ in (1, 2):
             page.add_script_tag(content=axe)
-            res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+            res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
             problems += [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
             if page.get_by_role("button", name="Ajouter à ma journée").count() == 0:
                 break
@@ -577,7 +592,7 @@ def run_visit(browser: Browser) -> None:
 
     def check_axe(page: Page, where: str) -> None:
         page.add_script_tag(content=axe)
-        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
         problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
         assert not problems, f"{where} : " + " | ".join(problems)
 
@@ -747,7 +762,7 @@ def run_share(browser: Browser) -> None:
         expect(offer).to_contain_text("Disneyland Paris : 2 attractions, dont 1 incontournable")
         assert "#liste" not in page.url, page.url
         page.add_script_tag(content=axe)
-        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
         problems = [f"{v['id']} {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
         assert not problems, problems
         offer.get_by_role("button", name="Utiliser cette liste").click()
@@ -786,13 +801,68 @@ def run_share(browser: Browser) -> None:
     ctx.close()
 
 
+def run_facts(browser: Browser) -> None:
+    """0.18.0 : type, tailles et âge des attractions dans Ma liste, précisés par la famille."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Ma liste : type des attractions, filtre et « Préciser » une taille lue sur place (RGAA)")
+    def facts():
+        onboard(page, child_cm=110, budget=0)
+        thunder = page.get_by_role("group", name="Big Thunder Mountain")
+        expect(thunder.locator(".item-meta")).to_contain_text("Montagnes russes")
+        page.get_by_label("Type", exact=True).select_option(label="Montagnes russes")
+        expect(thunder).to_be_visible()
+        expect(page.get_by_role("group", name="Peter Pan's Flight")).to_have_count(0)
+        page.get_by_label("Type", exact=True).select_option(label="Tous les types")
+        peter = page.get_by_role("group", name="Peter Pan's Flight")
+        peter.locator("summary").click()
+        peter.get_by_label("Taille minimale (cm)").fill("30")
+        peter.get_by_role("button", name="Enregistrer les précisions sur Peter Pan's Flight").click()
+        field = peter.get_by_label("Taille minimale (cm)")
+        expect(field).to_have_attribute("aria-invalid", "true")
+        expect(field).to_be_focused()
+        check_axe(page, "formulaire « Préciser » en erreur")
+        field.fill("130")
+        peter.get_by_label("Type", exact=True).select_option(label="Parcours scénique")
+        peter.get_by_role("button", name="Enregistrer les précisions sur Peter Pan's Flight").click()
+        expect(peter.get_by_role("status")).to_contain_text("Précisions enregistrées")
+        expect(peter.locator(".item-meta")).to_contain_text("Précisé par vous")
+        expect(peter).to_contain_text("Réservée aux personnes d'au moins 130 cm")
+        page.reload()
+        tab(page, "Ma liste")
+        peter = page.get_by_role("group", name="Peter Pan's Flight")
+        expect(peter.locator(".item-meta")).to_contain_text("130 cm min.")
+        # The notes travel with a tester's message, shown before sending.
+        page.get_by_role("button", name="Aide et avis").click()
+        expect(page.get_by_role("list", name="Précisions jointes")).to_contain_text("Peter Pan's Flight : Parcours scénique, douce, 130 cm minimum")
+        check_axe(page, "avis avec précisions")
+        tab(page, "Ma liste")
+        peter = page.get_by_role("group", name="Peter Pan's Flight")
+        peter.locator("summary").click()
+        peter.get_by_role("button", name="Effacer mes précisions sur Peter Pan's Flight").click()
+        expect(peter.get_by_role("radiogroup", name="Priorité pour Peter Pan's Flight")).to_be_visible()
+        expect(peter.locator(".item-meta")).not_to_contain_text("Précisé par vous")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    facts()
+    ctx.close()
+
+
 def run_pause_escape(browser: Browser) -> None:
     """0.17.0 : pause sans durée (« On a fini ! ») et escapade des grands."""
     axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
 
     def check_axe(page: Page, where: str) -> None:
         page.add_script_tag(content=axe)
-        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
         problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
         assert not problems, f"{where} : " + " | ".join(problems)
 
@@ -866,7 +936,7 @@ def run_games(browser: Browser) -> None:
 
     def check_axe(page: Page, where: str) -> None:
         page.add_script_tag(content=axe)
-        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
         problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
         assert not problems, f"{where} : " + " | ".join(problems)
 
@@ -1121,7 +1191,7 @@ def run_a11y(browser: Browser) -> None:
                 if scheme == "dark":
                     shot(page, f"dark-{name.replace(' ', '-').lower()}")
                 page.add_script_tag(content=axe)
-                res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+                res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
                 for v in res["violations"]:
                     if v["impact"] in ("serious", "critical", "moderate"):
                         problems.append(f"{name}: {v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}")
@@ -1205,7 +1275,7 @@ def run_easy(browser: Browser) -> None:
                 tab(page, name)
                 page.wait_for_timeout(150)
                 page.add_script_tag(content=axe)
-                res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })")
+                res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] }")
                 for v in res["violations"]:
                     if v["impact"] in ("serious", "critical"):
                         problems.append(f"{scheme}/{name}: {v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}")
@@ -1398,7 +1468,7 @@ def run_rgaa(browser: Browser) -> None:
                 tab(page, name)
                 page.wait_for_timeout(200)
                 page.add_script_tag(content=axe)
-                res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+                res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
                 for v in res["violations"]:
                     if v["impact"] in ("serious", "critical", "moderate"):
                         problems.append(f"{name}: {v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}")
@@ -1543,7 +1613,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:
