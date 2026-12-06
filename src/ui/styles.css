@@ -1757,7 +1757,8 @@ dialog::backdrop {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* No transition at all: a 0.01 ms one would still start on the next frame. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
