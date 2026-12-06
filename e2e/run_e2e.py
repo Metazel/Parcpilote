@@ -809,6 +809,8 @@ def run_pause_escape(browser: Browser) -> None:
         check_axe(page, "pause en cours")
         page.reload()
         expect(page.get_by_role("heading", name=re.compile("^Pause toilettes depuis"))).to_be_visible()
+        page.get_by_role("button", name="On a fini !").hover()
+        check_axe(page, "« On a fini ! » survolé")
         page.get_by_role("button", name="On a fini !").click()
         expect(page.get_by_role("heading", name=re.compile("^Pause toilettes"))).to_have_count(0)
         expect(page.locator(".alerts")).to_contain_text("terminée")
