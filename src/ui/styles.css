@@ -2727,3 +2727,339 @@ textarea {
     bottom: 24px;
   }
 }
+
+/* ---- games for the queue -------------------------------------------------- */
+
+.games h1 {
+  margin-top: 8px;
+}
+
+.games-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.game-card {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: var(--r-surface);
+  text-align: left;
+  font: inherit;
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.game-card-tour {
+  background: linear-gradient(120deg, #3b1f78, #8a4fb0);
+}
+
+.game-card-defense {
+  background: linear-gradient(120deg, #1f5a2a, #4f9a3a);
+}
+
+.game-card-enquete {
+  background: linear-gradient(120deg, #1f3a6e, #3d78c9);
+}
+
+.game-card-quiestce {
+  background: linear-gradient(120deg, #5a1f2b, #a3402e);
+}
+
+.game-card:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.game-card-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-l);
+}
+
+.game-card-tag {
+  justify-self: start;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-size: var(--fs-xs);
+  font-weight: 750;
+}
+
+.game-card-pitch {
+  font-size: var(--fs-s);
+  color: rgb(255 255 255 / 0.92);
+}
+
+.game-card-best {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: rgb(255 255 255 / 0.92);
+}
+
+.game-record {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-weight: 800;
+}
+
+.game-pace {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.game-pace legend {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.game-score,
+.game-lead {
+  margin: 0 0 12px;
+}
+
+.game-sub {
+  margin: 18px 0 8px;
+  font-size: var(--fs-m);
+}
+
+.game-say {
+  min-height: 1.5em;
+  margin: 10px 0 0;
+  font-weight: 650;
+}
+
+.game-actions {
+  margin-top: 12px;
+}
+
+.game-big {
+  min-height: 56px;
+  font-size: var(--fs-l);
+}
+
+.tower-view {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: min(46vh, 420px);
+  aspect-ratio: 100 / 120;
+  margin: 0 auto;
+  border-radius: var(--r-surface);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+/* Défends le village: a grid of paths, village on the left */
+.defense-field {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-surface);
+  background: #7a9a4a;
+}
+
+.defense-lane {
+  display: grid;
+  grid-template-columns: 28px repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.defense-village {
+  display: grid;
+  place-items: center;
+}
+
+.defense-village svg,
+.defense-cell svg {
+  width: 100%;
+  height: 100%;
+  max-width: 34px;
+}
+
+.defense-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-height: 40px;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: #c9b27a;
+  cursor: pointer;
+}
+
+.defense-cell:nth-child(even) {
+  background: #c2a96d;
+}
+
+.defense-cell:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.defense-cell.foe {
+  background: #e7c9b8;
+}
+
+.hearts {
+  color: #d6342f;
+  letter-spacing: 1px;
+}
+
+.hearts-lost {
+  color: var(--ctl);
+}
+
+/* L'enquête */
+.clues {
+  margin: 0 0 10px;
+  padding-left: 1.4em;
+}
+
+.clues li {
+  margin-bottom: 4px;
+}
+
+.suspects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.suspect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+
+.suspect-face {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.suspect-text {
+  display: grid;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.suspect-name {
+  font-weight: 750;
+}
+
+.suspect-traits {
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+
+.suspect-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.suspect-out {
+  background: var(--surface-2);
+  border-style: dashed;
+}
+
+.suspect-out .suspect-face {
+  opacity: 0.5;
+}
+
+.suspect-out .suspect-name {
+  text-decoration: line-through;
+}
+
+.suspect-culprit {
+  border: 3px solid var(--brass);
+}
+
+/* Qui est-ce ? */
+.answers {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+  font-size: var(--fs-s);
+}
+
+.figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.figure {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-ctl);
+  background: linear-gradient(160deg, #fff6e0, #f3dfb0);
+  color: #2a1a10;
+  font: inherit;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+
+.figure-out {
+  background: var(--surface-2);
+  border-style: dashed;
+  border-color: var(--ctl);
+  color: var(--ink-2);
+  text-decoration: line-through;
+}
+
+.figure-found {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px var(--brass);
+  opacity: 1;
+  text-decoration: none;
+}
+
+.figure-year {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.figure:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-record {
+    animation: medal-pop 600ms cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
+  }
+}
+
+.games .game-big {
+  background: var(--brass);
+  border-color: var(--brass);
+  color: var(--on-brass);
+}

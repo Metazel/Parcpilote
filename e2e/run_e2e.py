@@ -784,6 +784,95 @@ def run_share(browser: Browser) -> None:
     ctx.close()
 
 
+def run_games(browser: Browser) -> None:
+    """0.16.0 : jeux pour patienter dans la file, accessibles dans tous les parcs."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Jeux : menu, tour de blocs au clavier, record gardé (RGAA)")
+    def menu_and_tower():
+        onboard(page, child_cm=None, budget=0)
+        page.get_by_role("button", name="Jeux", exact=True).click()
+        expect(page.get_by_role("heading", name="Jeux pour patienter")).to_be_visible()
+        cards = page.locator(".game-card")
+        expect(cards).to_have_count(4)
+        expect(cards.first).to_contain_text("La tour du château")
+        check_axe(page, "menu des jeux")
+        cards.first.click()
+        start = page.get_by_role("button", name="Commencer")
+        start.focus()
+        page.keyboard.press("Enter")
+        drop_btn = page.get_by_role("button", name="Lâcher")
+        drop_btn.focus()
+        for _ in range(40):
+            if page.get_by_role("button", name="Rejouer").count():
+                break
+            page.keyboard.press("Space")
+            page.wait_for_timeout(900)
+        expect(page.locator(".game-say")).not_to_be_empty()
+        check_axe(page, "tour de blocs")
+        page.get_by_role("button", name="Tous les jeux").click()
+        expect(page.locator(".game-card").first).to_contain_text("Record")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    @scenario("Jeux : défense du village, enquête et qui est-ce jouables sans souris (RGAA)")
+    def others():
+        page.get_by_role("button", name="Défends le village").click()
+        page.get_by_role("button", name="Chemin 1, case 1 : vide").click()
+        expect(page.get_by_role("button", name="Chemin 1, case 1 : Frondeur, 2 points de vie")).to_be_visible()
+        page.get_by_role("button", name="Fin du tour").click()
+        expect(page.locator(".game-say")).to_contain_text("Tour 1")
+        check_axe(page, "défense du village")
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name="L’enquête du reporter").click()
+        expect(page.locator(".clues li")).to_have_count(1)
+        more = page.get_by_role("button", name=re.compile("Indice suivant"))
+        if more.count():  # a single clue can be enough
+            more.click()
+            expect(page.locator(".clues li")).to_have_count(2)
+        first = page.locator(".suspect").first
+        first.get_by_role("button", name=re.compile("^Écarter")).click()
+        expect(first.get_by_role("button", name=re.compile("^Écarter"))).to_have_attribute("aria-pressed", "true")
+        check_axe(page, "enquête")
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name="Qui est-ce ? Histoire de France").click()
+        page.get_by_label("Question").select_option(label="Est-ce une femme ?")
+        expect(page.locator(".answers li")).to_have_count(1)
+        expect(page.locator(".game-say")).to_contain_text("personnage")
+        check_axe(page, "qui est-ce")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    menu_and_tower()
+    others()
+    ctx.close()
+
+    # Each park puts its own game first; the others stay available.
+    for dest, title in (("asterix", "Défends le village"), ("puydufou", "Qui est-ce ? Histoire de France"), ("spirou", "L’enquête du reporter")):
+        ctx, page, errors = new_page(browser)
+        ctx.add_init_script("localStorage.setItem('parcpilote:v1', JSON.stringify({version:1, settings:{destination:'%s'}}))" % dest)
+
+        @scenario(f"Jeux : {title} en tête pour {dest}, les quatre jeux disponibles")
+        def featured():
+            page.goto(URL)
+            page.get_by_label("Nombre de personnes").fill("2")
+            page.get_by_role("button", name="Commencer la visite").click()
+            page.get_by_role("button", name="Jeux", exact=True).click()
+            cards = page.locator(".game-card")
+            expect(cards).to_have_count(4)
+            expect(cards.first).to_contain_text(title)
+            expect(cards.first).to_contain_text("Le jeu de")
+
+        featured()
+        ctx.close()
+
+
 def run_map(browser: Browser) -> None:
     ctx, page, errors = new_page(browser, permissions=["geolocation"], geolocation={"latitude": 48.8741, "longitude": 2.7757, "accuracy": 15})
 
@@ -1343,7 +1432,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

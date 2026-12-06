@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.15.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.16.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -22,6 +22,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
+| Patienter dans la file | **« Jeux »** (en haut de l'écran, ou « Jouer en attendant » sur le billet quand l'attente dépasse 10 min) : quatre jeux, tous disponibles dans tous les parcs, celui du parc en tête. **La tour de blocs** (château, cristal, bois ou donjon selon le parc ; un seul bouton, trois vitesses), **Défends le village** (légions romaines contre village gaulois, tour par tour, en tête au Parc Astérix), **L'enquête du reporter** (indices et suspects, en tête au Parc Spirou), **Qui est-ce ? Histoire de France** (16 grandes figures, en tête au Puy du Fou). Hors ligne, rien n'est envoyé, records gardés sur le téléphone, jouables au clavier et au lecteur d'écran. |
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
 | Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
 | Je teste et je donne mon avis | **« Aide et avis »** (en haut de l'écran) : mode d'emploi en quatre étapes, essai sans visite (démo Disneyland Paris), message d'avis avec informations techniques facultatives et affichées, envoyé par le testeur lui-même (partage du téléphone ou copier-coller). |
@@ -115,9 +116,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 197 tests unitaires, `npm audit` |
+| `verify` | types, lint, 209 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 58 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 63 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

@@ -240,6 +240,11 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
             Signaler
           </button>
         )}
+        {(step.kind === 'ride' || step.kind === 'pa') && step.waitMin >= 10 && (
+          <button class="btn btn-quiet" type="button" onClick={() => go('games')}>
+            Jouer en attendant
+          </button>
+        )}
       </div>
       </div>
     </section>

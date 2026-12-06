@@ -3,6 +3,7 @@ import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bbo
 import { buildPois } from '../data/pois';
 import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
 import { type ExploitInput, exploits } from '../domain/exploits';
+import { SCORES_KEY } from '../games/scores';
 import { safeId } from '../data/validate';
 import { curatedParks, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, type DestinationDef, destination } from '../data/destinations';
@@ -1237,7 +1238,7 @@ export class AppStore {
    * cached park data). The caller reloads the page afterwards.
    */
   forgetAll(): void {
-    const keys = [STORAGE_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    const keys = [STORAGE_KEY, SCORES_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
     for (const k of keys) {
       try {
         this.deps.storage.removeItem(k);
