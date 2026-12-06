@@ -29,6 +29,8 @@ function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
   const current = persisted.wishes.find(([id]) => id === ride.id)?.[1] ?? 'none';
   const live = snapshot?.attractions[ride.id];
   const allowed = !profile || heightAllowed(ride, profile);
+  // Too tall for the little ones, but the « grands » can go on an escapade.
+  const forBigs = !allowed && profile?.bigHeightCm != null && ride.minHeightCm <= profile.bigHeightCm;
   const band = waitBand(live);
   const name = `prio-${ride.id}`;
   const times = persisted.repeats[ride.id] ?? 1;
@@ -46,7 +48,8 @@ function RideItem({ ride, graded }: { ride: Attraction; graded: boolean }) {
         {doneTimes > 0 && <span class="tag">Faite{doneTimes > 1 ? ` ${doneTimes} fois` : ''}</span>}
       </div>
       <RemoveCustom id={ride.id} name={ride.name} />
-      {allowed ? (
+      {forBigs && <p class="hint escape-hint">Escapade des grands : ils peuvent la faire pendant que le groupe continue (écran Maintenant).</p>}
+      {allowed || forBigs ? (
         <>
         <div class="segmented joined" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
           {PRIORITY_OPTIONS.map((o) => (

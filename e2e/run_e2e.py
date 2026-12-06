@@ -786,6 +786,78 @@ def run_share(browser: Browser) -> None:
     ctx.close()
 
 
+def run_pause_escape(browser: Browser) -> None:
+    """0.17.0 : pause sans durée (« On a fini ! ») et escapade des grands."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate("axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Pause sans durée : toilettes, puis « On a fini ! » recalcule le plan (RGAA)")
+    def open_pause():
+        onboard(page, child_cm=110, budget=0)
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        tab(page, "Maintenant")
+        page.get_by_role("button", name="Toilettes", exact=True).click()
+        page.get_by_role("button", name="On y va : mettre la visite en pause").click()
+        expect(page.get_by_role("heading", name=re.compile("^Pause toilettes depuis"))).to_be_visible()
+        check_axe(page, "pause en cours")
+        page.reload()
+        expect(page.get_by_role("heading", name=re.compile("^Pause toilettes depuis"))).to_be_visible()
+        page.get_by_role("button", name="On a fini !").click()
+        expect(page.get_by_role("heading", name=re.compile("^Pause toilettes"))).to_have_count(0)
+        expect(page.locator(".alerts")).to_contain_text("terminée")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    open_pause()
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Escapade des grands : attraction trop grande pour les petits, retour et rendez-vous (RGAA)")
+    def escape():
+        page.goto(URL)
+        page.get_by_label("Nombre de personnes").fill("4")
+        page.get_by_label("Il y a un enfant dans le groupe").check()
+        page.get_by_label("Taille du plus petit (cm)").fill("100")
+        page.get_by_label("Des plus grands peuvent faire certaines attractions sans les petits, puis nous rejoindre").check()
+        page.get_by_label("Taille du plus petit de ces grands (cm)").fill("90")
+        page.get_by_label("Budget Premier Access par personne (€)").fill("0")
+        page.get_by_role("button", name="Commencer la visite").click()
+        expect(page.locator("#big-height-error")).to_contain_text("plus grande que celle du plus petit")
+        page.get_by_label("Taille du plus petit de ces grands (cm)").fill("145")
+        page.get_by_role("button", name="Commencer la visite").click()
+        expect(page.get_by_role("heading", name="Ma liste")).to_be_visible()
+        item = page.locator("fieldset.item", has=page.locator("legend", has_text="Indiana Jones"))
+        expect(item).to_contain_text("Escapade des grands")
+        set_priority(page, "Indiana Jones and the Temple of Peril", "Incontournable")
+        set_priority(page, "Dumbo the Flying Elephant", "Incontournable")
+        tab(page, "Maintenant")
+        panel = page.get_by_role("region", name="Escapade des grands")
+        panel.get_by_role("button", name="Voir les attractions pour les grands").click()
+        options = page.get_by_role("list", name="Attractions possibles pour les grands")
+        expect(options.locator("li").first).to_contain_text("Indiana Jones")
+        check_axe(page, "escapade : choix")
+        options.get_by_role("button", name="Ils y vont : Indiana Jones and the Temple of Peril").click()
+        on = page.get_by_role("region", name=re.compile("^Escapade des grands : Indiana Jones"))
+        expect(on).to_contain_text("Retour prévu vers")
+        page.reload()
+        on = page.get_by_role("region", name=re.compile("^Escapade des grands : Indiana Jones"))
+        expect(on).to_be_visible()
+        on.get_by_role("button", name="Ils sont revenus !").click()
+        expect(page.locator(".alerts")).to_contain_text("Les grands sont de retour")
+        expect(page.get_by_role("list", name="Tampons du jour")).to_contain_text("(les grands)")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    escape()
+    ctx.close()
+
+
 def run_games(browser: Browser) -> None:
     """0.16.0 : jeux pour patienter dans la file, accessibles dans tous les parcs."""
     axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
@@ -804,10 +876,12 @@ def run_games(browser: Browser) -> None:
         page.get_by_role("button", name="Jeux", exact=True).click()
         expect(page.get_by_role("heading", name="Jeux pour patienter")).to_be_visible()
         cards = page.locator(".game-card")
-        expect(cards).to_have_count(4)
-        expect(cards.first).to_contain_text("La tour du château")
+        expect(cards).to_have_count(8)
+        expect(page.get_by_role("heading", name="À plusieurs, en famille")).to_be_visible()
+        solo = page.locator(".games-list").nth(1).locator(".game-card")
+        expect(solo.first).to_contain_text("La tour du château")
         check_axe(page, "menu des jeux")
-        cards.first.click()
+        solo.first.click()
         start = page.get_by_role("button", name="Commencer")
         start.focus()
         page.keyboard.press("Enter")
@@ -851,8 +925,41 @@ def run_games(browser: Browser) -> None:
         check_axe(page, "qui est-ce")
         assert not [e for e in errors if "pageerror" in e], errors
 
+    @scenario("Jeux en famille : qui suis-je, petit bac, ni oui ni non, cherche et trouve (RGAA)")
+    def family():
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name=re.compile("^Qui suis-je")).click()
+        page.get_by_label("Thème").select_option(label="Métiers")
+        page.get_by_role("radio", name="Sans minuteur").check()
+        page.get_by_role("button", name="Commencer").click()
+        word = page.locator(".whoami-word")
+        expect(word).not_to_be_empty()
+        page.get_by_role("button", name="Trouvé !").click()
+        page.get_by_role("button", name="Passer").click()
+        page.get_by_role("button", name="Trouvé !").click()
+        check_axe(page, "qui suis-je")
+        page.get_by_role("button", name="Arrêter le tour").click()
+        expect(page.locator(".game-say")).to_contain_text("2 mots trouvés")
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name=re.compile("^Le petit bac")).click()
+        expect(page.locator(".bac-list li")).to_have_count(5)
+        page.get_by_role("button", name="Lancer une lettre").click()
+        check_axe(page, "petit bac")
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name=re.compile("^Ni oui ni non")).click()
+        page.get_by_role("button", name="Lancer le chrono").click()
+        page.get_by_role("button", name="Il ou elle a dit oui ou non !").click()
+        expect(page.locator(".game-say")).to_contain_text("Perdu après")
+        page.get_by_role("button", name="Tous les jeux").click()
+        page.get_by_role("button", name=re.compile("^Cherche et trouve")).click()
+        page.get_by_role("button", name="Trouvé !").click()
+        expect(page.locator(".game-score")).to_contain_text("1")
+        check_axe(page, "cherche et trouve")
+        assert not [e for e in errors if "pageerror" in e], errors
+
     menu_and_tower()
     others()
+    family()
     ctx.close()
 
     # Each park puts its own game first; the others stay available.
@@ -860,16 +967,16 @@ def run_games(browser: Browser) -> None:
         ctx, page, errors = new_page(browser)
         ctx.add_init_script("localStorage.setItem('parcpilote:v1', JSON.stringify({version:1, settings:{destination:'%s'}}))" % dest)
 
-        @scenario(f"Jeux : {title} en tête pour {dest}, les quatre jeux disponibles")
+        @scenario(f"Jeux : {title} en tête pour {dest}, tous les jeux disponibles")
         def featured():
             page.goto(URL)
             page.get_by_label("Nombre de personnes").fill("2")
             page.get_by_role("button", name="Commencer la visite").click()
             page.get_by_role("button", name="Jeux", exact=True).click()
-            cards = page.locator(".game-card")
-            expect(cards).to_have_count(4)
-            expect(cards.first).to_contain_text(title)
-            expect(cards.first).to_contain_text("Le jeu de")
+            solo = page.locator(".games-list").nth(1).locator(".game-card")
+            expect(solo).to_have_count(4)
+            expect(solo.first).to_contain_text(title)
+            expect(solo.first).to_contain_text("Le jeu de")
 
         featured()
         ctx.close()
@@ -1434,7 +1541,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

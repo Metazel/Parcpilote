@@ -399,7 +399,7 @@ export function guessScore(questions: number, wrong: number): number {
 
 /* ---- Which game each park puts first ------------------------------------------ */
 
-export type GameId = 'tour' | 'defense' | 'enquete' | 'quiestce';
+export type GameId = 'tour' | 'defense' | 'enquete' | 'quiestce' | 'quisuisje' | 'petitbac' | 'nioui' | 'cherche';
 
 const FEATURED: Record<string, GameId> = { asterix: 'defense', spirou: 'enquete', puydufou: 'quiestce' };
 

@@ -176,3 +176,31 @@ describe('game records', () => {
     expect(loadScores(s)).toEqual({});
   });
 });
+
+describe('family games', () => {
+  it('word decks are clean and shuffled fairly', async () => {
+    const { DECKS, deal, BAC_LETTERS, bacRound, LOOKS, TRAPS } = await import('../src/games/family');
+    for (const [id, d] of Object.entries(DECKS)) {
+      expect(new Set(d.words).size, id).toBe(d.words.length);
+      expect(d.words.length, id).toBeGreaterThanOrEqual(16);
+      expect(deal(id as keyof typeof DECKS, 3).sort()).toEqual([...d.words].sort());
+    }
+    expect(BAC_LETTERS).not.toMatch(/[KQWXYZ]/);
+    for (let s = 0; s < 50; s++) {
+      const r = bacRound(s);
+      expect(BAC_LETTERS).toContain(r.letter);
+      expect(new Set(r.categories).size).toBe(5);
+    }
+    expect(new Set(LOOKS).size).toBe(LOOKS.length);
+    expect(new Set(TRAPS).size).toBe(TRAPS.length);
+  });
+
+  it('family games keep their records like the others', async () => {
+    const { MemoryStorage } = await import('./helpers');
+    const { loadScores, saveScore } = await import('../src/games/scores');
+    const s = new MemoryStorage();
+    saveScore(s, 'quisuisje', 9);
+    saveScore(s, 'nioui', 42);
+    expect(loadScores(s)).toEqual({ quisuisje: 9, nioui: 42 });
+  });
+});

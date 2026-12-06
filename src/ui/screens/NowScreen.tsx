@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../../domain/time';
 import type { PlanStep } from '../../domain/types';
+import type { PauseKind } from '../../state/storage';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, QUEUE_LABEL, STEP_LABEL, euros, inMinutes, minutes, parkClass, parkShort, stepTitle, whereLabel } from '../format';
@@ -262,7 +263,7 @@ const NEEDS: ReadonlyArray<readonly [Need, string]> = [
 /** Unforeseen needs: the nearest toilets, water or food, or a break that shifts the plan. */
 function NeedPanel({ go }: { go: (tab: Tab) => void }) {
   const store = useStore();
-  useAppState(); // re-render with position and data
+  const { persisted } = useAppState(); // re-render with position and data
   const [need, setNeed] = useState<Need | null>(null);
   const near = need && need !== 'pause' ? store.nearest(need) : [];
   return (
@@ -279,6 +280,16 @@ function NeedPanel({ go }: { go: (tab: Tab) => void }) {
         <div>
           <p class="hint">Le plan repart après la pause, depuis l’endroit où vous êtes.</p>
           <div class="row">
+            <button
+              class="btn btn-small btn-primary"
+              type="button"
+              onClick={() => {
+                store.startPause('pause');
+                setNeed(null);
+              }}
+            >
+              Jusqu’à ce qu’on ait fini
+            </button>
             {[15, 30, 45].map((m) => (
               <button
                 key={m}
@@ -294,6 +305,18 @@ function NeedPanel({ go }: { go: (tab: Tab) => void }) {
             ))}
           </div>
         </div>
+      )}
+      {(need === 'toilets' || need === 'food') && !persisted.day.openPause && (
+        <button
+          class="btn btn-small btn-block need-stop"
+          type="button"
+          onClick={() => {
+            store.startPause(need);
+            setNeed(null);
+          }}
+        >
+          {need === 'toilets' ? 'On y va : mettre la visite en pause' : 'On s’arrête manger : mettre la visite en pause'}
+        </button>
       )}
       {need && need !== 'pause' && (
         near.length > 0 ? (
@@ -327,10 +350,27 @@ function NeedPanel({ go }: { go: (tab: Tab) => void }) {
 }
 
 /** A break in progress, with a way out. */
+const PAUSE_LABEL: Record<PauseKind, string> = { toilets: 'Pause toilettes', food: 'Pause repas', pause: 'Pause' };
+
 function PauseBanner() {
   const store = useStore();
   const { persisted, now } = useAppState();
   const until = persisted.day.pauseUntil;
+  const open = persisted.day.openPause;
+  if (open) {
+    const since = Math.max(0, Math.round((now - open.since) / 60_000));
+    return (
+      <section class="panel pause-banner pause-open" aria-labelledby="pause-title">
+        <h2 id="pause-title">
+          {PAUSE_LABEL[open.kind]} depuis {since} min
+        </h2>
+        <p class="hint">Prenez votre temps : le plan est recalculé à votre retour, et l’application dit ce qui ne tient plus dans la journée.</p>
+        <button class="btn btn-primary btn-block pause-done" type="button" onClick={() => store.endPause()}>
+          On a fini !
+        </button>
+      </section>
+    );
+  }
   if (until === null || until <= now) return null;
   return (
     <section class="panel pause-banner" role="status">
@@ -552,6 +592,7 @@ export function NowScreen({ go, report }: Props) {
 
       <div class="now-side">
       <NeedPanel go={go} />
+      <EscapePanel />
       <EasyAccessHeld />
 
       <PremierAccessAdvice />
@@ -591,5 +632,83 @@ export function NowScreen({ go, report }: Props) {
       )}
       </div>
     </div>
+  );
+}
+
+/**
+ * « Escapade des grands »: the older ones leave for a ride the little ones cannot do, and
+ * rejoin the group. Their return time and the meeting place follow the group's plan.
+ */
+function EscapePanel() {
+  const store = useStore();
+  const { persisted, plan, catalog, now } = useAppState();
+  const [open, setOpen] = useState(false);
+  const profile = persisted.profile;
+  const escape = persisted.day.escape;
+  if (!profile || profile.bigHeightCm === null || profile.smallestHeightCm === null) return null;
+  if (escape) {
+    const late = now > escape.returnAt;
+    return (
+      <section class="panel escape escape-on" aria-labelledby="escape-title">
+        <h2 id="escape-title">Escapade des grands : {escape.name}</h2>
+        <p>
+          Retour prévu vers <strong class="num">{formatHM(escape.returnAt)}</strong>
+          {escape.meet ? (
+            <>
+              , rendez-vous <strong>{escape.meet}</strong> (là où sera le groupe).
+            </>
+          ) : (
+            ', là où ils vous ont laissés.'
+          )}
+        </p>
+        {late && <p class="queue-note">L’heure prévue est passée : un appel ou un message pour se retrouver ?</p>}
+        <div class="row">
+          <button class="btn btn-primary" type="button" onClick={() => store.endEscape()}>
+            Ils sont revenus !
+          </button>
+          <button class="btn btn-quiet" type="button" onClick={() => store.cancelEscape()}>
+            Annuler l’escapade
+          </button>
+        </div>
+      </section>
+    );
+  }
+  const options = store.escapeOptions().slice(0, 5);
+  const first = plan?.steps.find((st) => st.kind === 'ride');
+  const gentle = first ? catalog.get(first.targetId) : undefined;
+  const goodMoment = first && gentle?.kind === 'ride' && gentle.intensity === 1 && first.waitMin >= 15;
+  return (
+    <section class="panel escape" aria-labelledby="escape-title">
+      <h2 id="escape-title">Escapade des grands</h2>
+      <p class="hint">
+        Ceux qui mesurent au moins {profile.bigHeightCm} cm peuvent faire une attraction interdite aux plus petits, pendant que le groupe continue, puis le rejoindre.
+        {goodMoment && ` Bon moment : la famille attend environ ${minutes(first.waitMin)} à ${first.name}.`}
+      </p>
+      {!open ? (
+        <button class="btn btn-small" type="button" aria-expanded="false" onClick={() => setOpen(true)}>
+          Voir les attractions pour les grands
+        </button>
+      ) : options.length === 0 ? (
+        <p class="muted">Aucune attraction pour les grands ouverte en ce moment, ou attentes inconnues.</p>
+      ) : (
+        <ul class="waits escape-list" aria-label="Attractions possibles pour les grands">
+          {options.map((o) => (
+            <li key={o.ride.id}>
+              <span>
+                <span class="nearby-name">{o.ride.name}</span>
+                <span class="muted num">
+                  {' '}
+                  environ {minutes(o.totalMin)} aller-retour, dont {minutes(o.waitMin)} d’attente{o.wished ? ', dans la liste' : ''}
+                </span>
+              </span>
+              <button class="btn btn-small" type="button" aria-label={`Ils y vont : ${o.ride.name}`} onClick={() => store.startEscape(o.ride.id)}>
+                Ils y vont
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p class="hint">Chaque parc fixe un âge minimum pour faire une attraction sans adulte : vérifiez-le à l’entrée de l’attraction.</p>
+    </section>
   );
 }
