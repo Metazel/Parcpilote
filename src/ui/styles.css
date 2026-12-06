@@ -2375,7 +2375,7 @@ textarea {
   color: var(--on-brass);
 }
 
-/* ---- park banner: the visited park's sky and emblem ----------------------- */
+/* ---- park banner: an illustrated scene of the visited park ------------------ */
 
 .topbar {
   row-gap: 12px;
@@ -2384,29 +2384,36 @@ textarea {
 .park-banner {
   position: relative;
   flex: 1 1 100%;
-  min-height: 128px;
-  padding: 16px 18px;
+  min-height: 176px;
+  padding: 16px 18px 14px;
   overflow: hidden;
   border-radius: var(--r-ticket);
-  /* Darkest sky on the left, under the text (white text >= 7:1 there). */
-  background: linear-gradient(100deg, var(--sky-1) 0%, var(--sky-1) 38%, var(--sky-2) 100%);
+  background: var(--sky-ink);
   color: #ffffff;
   box-shadow: var(--shadow);
   isolation: isolate;
 }
 
-.park-emblem {
+.park-scene {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  height: 112%;
-  max-width: 64%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+
+/* The park name sits on the darkest sky: a veil keeps white text >= 7:1 over any scene. */
+.park-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   z-index: -1;
+  background: linear-gradient(90deg, var(--sky-ink) 0%, color-mix(in srgb, var(--sky-ink) 88%, transparent) 34%, transparent 62%);
 }
 
 .park-banner-text {
   position: relative;
-  max-width: 58%;
+  max-width: 56%;
 }
 
 .park-name {
@@ -2417,81 +2424,41 @@ textarea {
   line-height: 1.05;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
 }
 
 .park-place {
   margin: 4px 0 12px;
   font-size: var(--fs-s);
-  color: rgb(255 255 255 / 0.88);
+  color: rgb(255 255 255 / 0.9);
 }
 
 .park-banner .status {
   color: var(--ink);
 }
 
-/* Emblems come alive when the park is chosen, then stand still (moving parts stop within
-   5 seconds, WCAG 2.2.2); nothing moves if the device asks for less motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .em-twinkle circle {
-    animation: em-twinkle 1.2s ease-in-out 3;
-  }
-
-  .em-float {
-    animation: em-float 1.6s ease-in-out 2;
-  }
-
-  .em-sun {
-    animation: em-sun 3s ease-in-out 1;
-  }
-
-  .em-spin {
-    animation: em-spin 4s ease-in-out 1;
-  }
-
-  .em-wave {
-    animation: em-wave 0.8s ease-in-out 4;
-  }
-
-  .park-emblem {
-    animation: em-rise 700ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-  }
+.park-replay {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(15 10 40 / 0.55);
+  color: #ffffff;
+  cursor: pointer;
 }
 
-@keyframes em-rise {
-  from {
-    opacity: 0;
-    transform: translateY(18px);
-  }
+.park-replay:hover {
+  background: rgb(15 10 40 / 0.8);
 }
 
-@keyframes em-twinkle {
-  50% {
-    opacity: 0.25;
-  }
-}
-
-@keyframes em-float {
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes em-sun {
-  to {
-    transform: rotate(90deg);
-  }
-}
-
-@keyframes em-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes em-wave {
-  50% {
-    transform: skewY(-8deg) scaleX(0.9);
-  }
+.park-replay:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
 }
 
 /* ---- the ticket slides in when the next step changes ----------------------- */
