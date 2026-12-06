@@ -27,7 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 URL = "http://127.0.0.1:4173/"
 PARIS = timezone(timedelta(hours=2))  # CEST on 22 Oct 2026
 DAY_10H = datetime(2026, 10, 22, 10, 0, tzinfo=PARIS)
-PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True, "locale": "fr-FR", "timezone_id": "Europe/Paris"}
+# Decorative animations off (as a visitor may ask): contrast checks never land on a half-faded
+# element mid-animation. The motion itself is checked by the scenarios that turn it back on.
+PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True, "locale": "fr-FR", "timezone_id": "Europe/Paris", "reduced_motion": "reduce"}
 SHOTS = Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
 
 results: list[tuple[str, bool, str]] = []
@@ -758,7 +760,7 @@ def run_share(browser: Browser) -> None:
     receive()
     ctx.close()
 
-    ctx, page, errors = new_page(browser, permissions=["notifications"])
+    ctx, page, errors = new_page(browser, permissions=["notifications"], reduced_motion="no-preference")
 
     @scenario("Rappels gardés après rechargement ; animation du parc rejouable")
     def reminders():
