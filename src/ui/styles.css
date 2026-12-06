@@ -3083,6 +3083,14 @@ textarea {
   color: var(--on-brass);
 }
 
+/* Brass buttons keep their brass on hover: the dark hover of .btn-primary
+   would put dark text on a dark background. */
+.pause-done:hover,
+.games .btn-primary.game-big:hover {
+  background: color-mix(in srgb, var(--brass) 88%, white);
+  color: var(--on-brass);
+}
+
 .escape-list .btn {
   white-space: nowrap;
 }
