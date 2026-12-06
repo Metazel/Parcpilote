@@ -56,7 +56,7 @@ export function FreeTimePanel() {
         <p class="muted">Aucune attraction ouverte ne tient dans ce temps : une pause, un spectacle ou une boutique ?</p>
       ) : (
         <>
-          <div class="field field-inline">
+          <div class="field">
             <label for="free-type">Refaire quel type d’attraction ?</label>
             <select id="free-type" value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value as Filter)}>
               <option value="all">Peu importe</option>
