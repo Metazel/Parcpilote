@@ -201,8 +201,8 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
           <li>Aucun compte et aucune collecte : vos réglages, listes et journées restent dans ce téléphone.</li>
           <li>La position, si vous l’activez, est utilisée sur le téléphone seulement, jamais envoyée.</li>
           <li>
-            Partager le plan ou la liste passe par les applications de votre téléphone : vous choisissez à qui. Le lien ne contient que le parc et les attractions choisies, jamais de nom ni
-            de position.
+            Partager le plan ou la liste passe par les applications de votre téléphone : vous choisissez à qui. Le lien de liste ne contient que le parc et les attractions choisies. Le
+            message « où on est » contient le nom que vous donnez à votre groupe et le lieu choisi ; votre position GPS seulement si vous la choisissez, arrondie à 10 m.
           </li>
           <li>
             Pour les attentes, le téléphone interroge ThemeParks.wiki. Les plans des parcs viennent du site ParcPilote lui-même (copie mensuelle d’OpenStreetMap), et d’OpenStreetMap

@@ -848,6 +848,92 @@ def run_free_time(browser: Browser) -> None:
     ctx.close()
 
 
+def run_groups(browser: Browser) -> None:
+    """0.20.0 : groupes séparés (où on est, rendez-vous) et fin de visite ensemble."""
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    minute = lambda h, m=0: int(datetime(2026, 10, 22, h, m, tzinfo=PARIS).timestamp() // 60)  # noqa: E731
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+
+    @scenario("Groupes séparés : dire où on est, recevoir des nouvelles, les voir sur la carte (RGAA)")
+    def status():
+        onboard(page, child_cm=110, budget=0)
+        set_priority(page, "Buzz Lightyear Laser Blast", "Incontournable")
+        tab(page, "Maintenant")
+        panel = page.get_by_role("region", name="Groupes séparés")
+        panel.get_by_role("button", name="Dire où on est").click()
+        panel.get_by_role("button", name="Enregistrer le nom").click()
+        expect(panel.get_by_label("Nom de notre groupe")).to_have_attribute("aria-invalid", "true")
+        panel.get_by_label("Nom de notre groupe").fill("les parents")
+        panel.get_by_role("button", name="Enregistrer le nom").click()
+        expect(panel.get_by_label("Où êtes-vous ?")).to_be_visible()
+        check_axe(page, "dire où on est")
+        panel.get_by_role("button", name="Envoyer où on est").click()
+        expect(page.locator("#send-status-status")).not_to_be_empty()
+        text = page.evaluate("navigator.clipboard.readText()")
+        assert "« les parents » : nous sommes à" in text and "#groupe=1~dlp~les%20parents~" in text, text
+        # A message from the teenagers, opened from a text message.
+        page.evaluate(f"location.hash = '#groupe=1~dlp~les%20ados~{minute(9, 50)}~Big%20Thunder%20Mountain~48.8738,2.7713~dlp-big-thunder~Phantom%20Manor~{minute(10, 30)}'")
+        news = page.get_by_role("list", name="Nouvelles des autres groupes")
+        expect(news).to_contain_text("« les ados » : Big Thunder Mountain, il y a 10 min")
+        expect(news).to_contain_text("Ensuite : Phantom Manor vers 10:30")
+        assert "#groupe" not in page.url, page.url
+        check_axe(page, "nouvelles des groupes")
+        news.get_by_role("button", name="Voir sur la carte : « les ados »").click()
+        expect(page.get_by_role("heading", name="« les ados »")).to_be_visible()
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    @scenario("Rendez-vous proposé par un autre groupe : accepté, dans le plan, renvoyé")
+    def meeting():
+        page.evaluate(f"location.hash = '#rdv=1~dlp~les%20ados~Big%20Thunder%20Mountain~48.8738,2.7713~dlp-big-thunder~{minute(11)}~15'")
+        offer = page.get_by_role("region", name="Rendez-vous proposé")
+        expect(offer).to_contain_text("« les ados » propose de se retrouver à 11:00 : Big Thunder Mountain (15 min ensemble)")
+        offer.get_by_role("button", name="Ajouter à notre plan").click()
+        tab(page, "Plan")
+        expect(page.get_by_text("Rendez-vous avec « les ados » : Big Thunder Mountain").first).to_be_visible()
+        tab(page, "Maintenant")
+        panel = page.get_by_role("region", name="Groupes séparés")
+        expect(panel).to_contain_text("Rendez-vous avec « les ados » à 11:00")
+        panel.get_by_role("button", name="Envoyer le rendez-vous").click()
+        expect(page.locator("#send-meeting-status")).not_to_be_empty()
+        text = page.evaluate("navigator.clipboard.readText()")
+        assert f"#rdv=1~dlp~les%20parents~Big%20Thunder%20Mountain~48.8738,2.7713~dlp-big-thunder~{minute(11)}~15" in text, text
+        panel.get_by_role("button", name="Annuler le rendez-vous").click()
+        expect(panel).not_to_contain_text("Rendez-vous avec")
+
+    @scenario("Finir la visite ensemble : ce qu'il faut arbitrer, puis une seule liste (RGAA)")
+    def merge():
+        page.evaluate("location.hash = '#liste=1~dlp~dlp-buzz!n,dlp-dumbo!n,dlp-indiana-jones!m'")
+        offer = page.get_by_role("region", name="Liste reçue")
+        offer.get_by_role("button", name="Finir la visite ensemble").click()
+        expect(offer.get_by_role("group", name=re.compile("^Les deux groupes la veulent"))).to_contain_text("Buzz Lightyear Laser Blast (incontournable)")
+        expect(offer.get_by_role("group", name=re.compile("^Seulement dans leur liste"))).to_contain_text("Dumbo the Flying Elephant")
+        expect(offer).to_contain_text("Trop grandes pour le plus petit (1)")
+        expect(offer).to_contain_text("Indiana Jones and the Temple of Peril")
+        check_axe(page, "fusion des listes")
+        offer.get_by_label("Nombre de personnes en tout").fill("6")
+        offer.get_by_role("checkbox", name="Dumbo the Flying Elephant").uncheck()
+        offer.get_by_role("button", name="Finir ensemble avec cette liste").click()
+        expect(page.get_by_role("region", name="Liste reçue")).to_have_count(0)
+        tab(page, "Ma liste")
+        expect(page.get_by_role("radiogroup", name="Priorité pour Buzz Lightyear Laser Blast").get_by_role("radio", name="Incontournable", exact=True)).to_be_checked()
+        expect(page.get_by_role("radiogroup", name="Priorité pour Dumbo the Flying Elephant").get_by_role("radio", name="Non", exact=True)).to_be_checked()
+        tab(page, "Groupe")
+        expect(page.get_by_label("Nombre de personnes")).to_have_value("6")
+
+    status()
+    meeting()
+    merge()
+    ctx.close()
+
+
 def run_facts(browser: Browser) -> None:
     """0.18.0 : type, tailles et âge des attractions dans Ma liste, précisés par la famille."""
     axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
@@ -1660,7 +1746,7 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_free_time, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_free_time, run_groups, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

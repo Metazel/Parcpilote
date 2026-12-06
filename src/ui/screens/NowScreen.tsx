@@ -7,6 +7,8 @@ import type { Tab } from '../context';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, QUEUE_LABEL, STEP_LABEL, euros, inMinutes, minutes, parkClass, parkShort, stepTitle, whereLabel } from '../format';
 import { Carnet } from '../components/Carnet';
 import { FreeTimePanel } from '../components/FreeTime';
+import { GroupsPanel } from '../components/Groups';
+import { MEET_ID } from '../../state/store';
 import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
 
@@ -17,6 +19,7 @@ interface Props {
 
 
 function doneLabel(step: PlanStep): string {
+  if (step.targetId === MEET_ID) return 'On s’est retrouvés';
   switch (step.kind) {
     case 'show':
       return 'Spectacle vu';
@@ -131,7 +134,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
       <div class="ticket-band">
         <p class="sign-kind">
           <Glyph kind={step.kind} size={18} />
-          Prochaine étape : {meal ? `${MEAL_SLOT_LABEL[meal.slot].toLowerCase()}, ${MEAL_MODE_LABEL[meal.mode].toLowerCase()}` : STEP_LABEL[step.kind].toLowerCase()}
+          Prochaine étape : {meal ? `${MEAL_SLOT_LABEL[meal.slot].toLowerCase()}, ${MEAL_MODE_LABEL[meal.mode].toLowerCase()}` : step.targetId === MEET_ID ? 'rendez-vous' : STEP_LABEL[step.kind].toLowerCase()}
           {step.departAt > now + MINUTE ? `, départ ${inMinutes(step.departAt, now)}` : ''}
         </p>
       </div>
@@ -595,6 +598,7 @@ export function NowScreen({ go, report }: Props) {
       <div class="now-side">
       <NeedPanel go={go} />
       <EscapePanel />
+      <GroupsPanel go={go} />
       <EasyAccessHeld />
 
       <PremierAccessAdvice />

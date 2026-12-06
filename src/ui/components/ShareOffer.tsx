@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { destination } from '../../data/destinations';
+import { GROUP_PREFIX, MEET_PREFIX, parseMeeting, parseStatus } from '../../data/groups';
 import { SHARE_PREFIX, parseShare } from '../../data/share';
 import { useAppState, useStore } from '../context';
+import { MergeDialog } from './Groups';
 
 /** Reads a list link once (at start or when the address changes), then removes it from the address. */
 export function useShareLink(): void {
@@ -9,10 +11,14 @@ export function useShareLink(): void {
   useEffect(() => {
     const read = () => {
       const { hash } = window.location;
-      if (!hash.startsWith(SHARE_PREFIX)) return;
-      // The list must not stay in the address (history, screenshots, a second reading).
+      if (!hash.startsWith(SHARE_PREFIX) && !hash.startsWith(GROUP_PREFIX) && !hash.startsWith(MEET_PREFIX)) return;
+      // The message must not stay in the address (history, screenshots, a second reading).
       history.replaceState(null, '', window.location.pathname + window.location.search);
-      store.offerShare(parseShare(hash));
+      const st = store.getState();
+      const park = st.resort.def.center ?? st.resort.parks[0]?.entrance ?? null;
+      if (hash.startsWith(SHARE_PREFIX)) store.offerShare(parseShare(hash));
+      else if (hash.startsWith(GROUP_PREFIX)) store.receiveStatus(parseStatus(hash, st.now, park));
+      else store.offerMeeting(parseMeeting(hash, st.now, park));
     };
     read();
     window.addEventListener('hashchange', read);
@@ -25,8 +31,10 @@ export function ShareOffer() {
   const store = useStore();
   const { pendingShare, persisted, resort } = useAppState();
   const ref = useRef<HTMLElement>(null);
+  const [merging, setMerging] = useState(false);
   useEffect(() => {
     if (pendingShare) ref.current?.focus();
+    setMerging(false);
   }, [pendingShare]);
   if (!pendingShare) return null;
   const park = destination(pendingShare.dest).name;
@@ -41,6 +49,9 @@ export function ShareOffer() {
         {park} : {n} attraction{n > 1 ? 's' : ''}, dont {must} incontournable{must > 1 ? 's' : ''}.
         {otherPark && ` L’appliquer fait passer l’application sur ${park} ; votre liste de ${resort.def.name} est gardée pour plus tard.`}
       </p>
+      {merging ? (
+        <MergeDialog list={pendingShare} onCancel={() => setMerging(false)} />
+      ) : (
       <div class="row">
         <button class="btn btn-primary" type="button" onClick={() => void store.applyShare('replace')}>
           {hasList ? 'Remplacer ma liste' : 'Utiliser cette liste'}
@@ -50,10 +61,16 @@ export function ShareOffer() {
             Ajouter à ma liste
           </button>
         )}
+        {hasList && !otherPark && (
+          <button class="btn" type="button" onClick={() => setMerging(true)}>
+            Finir la visite ensemble
+          </button>
+        )}
         <button class="btn btn-quiet" type="button" onClick={() => store.dismissShare()}>
           Ignorer
         </button>
       </div>
+      )}
     </section>
   );
 }

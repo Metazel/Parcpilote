@@ -9,6 +9,7 @@ import { ReportDialog } from './components/ReportDialog';
 import { Celebration } from './components/Celebration';
 import { ParkBanner } from './components/ParkBanner';
 import { ShareOffer, useShareLink } from './components/ShareOffer';
+import { MeetingOffer } from './components/Groups';
 import { AboutScreen } from './screens/AboutScreen';
 import { ListScreen } from './screens/ListScreen';
 import { NowScreen } from './screens/NowScreen';
@@ -203,6 +204,7 @@ export function App() {
         )}
         {!onboarding && <Alerts />}
         <ShareOffer />
+        <MeetingOffer />
         {!onboarding && <Celebration />}
         {tab === 'games' && !onboarding ? (
           <LazyGames destId={state.resort.def.id} parkName={state.resort.def.name} />
