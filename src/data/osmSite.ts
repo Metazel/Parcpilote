@@ -39,7 +39,7 @@ export interface SiteOsmDeps {
 
 export interface SiteOsmResult {
   readonly id: string;
-  readonly status: 'updated' | 'kept' | 'failed';
+  readonly status: 'updated' | 'fresh' | 'kept' | 'failed';
   readonly detail: string;
 }
 
@@ -47,6 +47,11 @@ export interface SiteOsmResult {
 export const RETRY_WAIT_MS = [60_000, 180_000] as const;
 /** Pause between two parks, to stay a light user of the public server. */
 export const PAUSE_MS = 15_000;
+/**
+ * A copy younger than this is not downloaded again: the workflow runs on several off-peak
+ * nights in a row, and each night only retries the parks that are still out of date.
+ */
+export const FRESH_MS = 20 * 24 * 3_600_000;
 /** Fewer footways than this share of the current copy: suspicious (partial answer), not published. */
 const MIN_KEEP_RATIO = 0.5;
 const MIN_NODES = 20;
@@ -56,11 +61,11 @@ export function siteOsmJson(data: CompactOsm): string {
   return JSON.stringify({ attribution: OSM_ATTRIBUTION, ...data });
 }
 
-/** Downloads each park in turn; a park that fails keeps its current copy. */
+/** Downloads each park in turn; a park that fails keeps its current copy, a recent copy is skipped. */
 export async function refreshSiteOsm(deps: SiteOsmDeps, targets: readonly SiteOsmTarget[] = siteOsmTargets()): Promise<SiteOsmResult[]> {
   const results: SiteOsmResult[] = [];
-  for (const [i, t] of targets.entries()) {
-    if (i > 0) await deps.sleep(PAUSE_MS);
+  let asked = false;
+  for (const t of targets) {
     let current: CompactOsm | null;
     try {
       const raw = deps.read(t.id);
@@ -68,6 +73,15 @@ export async function refreshSiteOsm(deps: SiteOsmDeps, targets: readonly SiteOs
     } catch {
       current = null;
     }
+    const age = current ? deps.now() - current.fetchedAt : Number.POSITIVE_INFINITY;
+    if (age >= 0 && age < FRESH_MS) {
+      const result: SiteOsmResult = { id: t.id, status: 'fresh', detail: `copie récente (${new Date(current!.fetchedAt).toISOString().slice(0, 10)}), pas de nouveau téléchargement` };
+      deps.log(`${t.id} : ${result.detail}`);
+      results.push(result);
+      continue;
+    }
+    if (asked) await deps.sleep(PAUSE_MS);
+    asked = true;
     let data: CompactOsm | null = null;
     let error = '';
     for (let attempt = 0; attempt <= RETRY_WAIT_MS.length && !data; attempt++) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DESTINATIONS } from '../src/data/destinations';
 import { OSM_ATTRIBUTION, OSM_CACHE_KEY, RESORT_BBOX, buildCompactOsm, fetchSiteOsm, parseCompactOsm } from '../src/data/osm';
-import { PAUSE_MS, RETRY_WAIT_MS, refreshSiteOsm, siteOsmJson, siteOsmTargets, type SiteOsmTarget } from '../src/data/osmSite';
+import { FRESH_MS, PAUSE_MS, RETRY_WAIT_MS, refreshSiteOsm, siteOsmJson, siteOsmTargets, type SiteOsmTarget } from '../src/data/osmSite';
 import type { FetchFn } from '../src/data/themeparks';
 import { AppStore } from '../src/state/store';
 import { overpassGrid } from './fixtures';
@@ -78,6 +78,35 @@ describe('copies served by the site: production (monthly workflow)', () => {
     const [r] = await refreshSiteOsm(d, [target]);
     expect(r?.status).toBe('kept');
     expect(written.size).toBe(0);
+  });
+
+  it('skips a recent copy (several off-peak nights a month): only out-of-date parks are downloaded', async () => {
+    const recent = siteOsmJson(buildCompactOsm(overpassGrid(), at(4) - 2 * DAY, RESORT_BBOX));
+    let calls = 0;
+    const { d, written, sleeps } = deps(async () => {
+      calls++;
+      return ok(overpassGrid());
+    }, recent);
+    const results = await refreshSiteOsm(d, [target, { ...target, id: 'dlp2' }]);
+    expect(results.map((r) => r.status)).toEqual(['fresh', 'fresh']);
+    expect(calls).toBe(0);
+    expect(sleeps).toEqual([]); // no pause when nothing is asked
+    expect(written.size).toBe(0);
+  });
+
+  it('downloads again a copy older than the freshness limit, with one pause between downloads only', async () => {
+    const recent = siteOsmJson(buildCompactOsm(overpassGrid(), at(4) - 2 * DAY, RESORT_BBOX));
+    const old = siteOsmJson(buildCompactOsm(overpassGrid(), at(4) - FRESH_MS - DAY, RESORT_BBOX));
+    const copies: Record<string, string | null> = { a: recent, b: old, c: null };
+    const { d, written, sleeps } = deps(async () => ok(overpassGrid()));
+    const results = await refreshSiteOsm({ ...d, read: (id) => copies[id] ?? null }, [
+      { ...target, id: 'a' },
+      { ...target, id: 'b' },
+      { ...target, id: 'c' },
+    ]);
+    expect(results.map((r) => r.status)).toEqual(['fresh', 'updated', 'updated']);
+    expect(sleeps).toEqual([PAUSE_MS]);
+    expect([...written.keys()]).toEqual(['b', 'c']);
   });
 
   it('does not publish a hostile answer', async () => {

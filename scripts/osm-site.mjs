@@ -1,5 +1,5 @@
 // Refreshes the OpenStreetMap copies served by the site (static/osm/<parc>.json).
-// Run by the GitHub workflow « Données OpenStreetMap » (osm.yml), once a month:
+// Run by the GitHub workflow « Données OpenStreetMap » (osm.yml), on several off-peak nights a month:
 //   npm run osm:site
 // Data © OpenStreetMap contributors, ODbL 1.0. No secret, no write outside static/osm/.
 import { build } from 'vite';
@@ -37,11 +37,13 @@ try {
   });
   const updated = results.filter((r) => r.status === 'updated').length;
   const lines = ['## Données OpenStreetMap', '', `${updated} parc(s) mis à jour sur ${results.length}.`, '', '| Parc | Résultat | Détail |', '|---|---|---|'];
-  for (const r of results) lines.push(`| ${r.id} | ${{ updated: 'mis à jour', kept: 'gardé', failed: 'échec' }[r.status]} | ${r.detail.replace(/\|/g, '/')} |`);
+  for (const r of results) lines.push(`| ${r.id} | ${{ updated: 'mis à jour', fresh: 'déjà récent', kept: 'gardé', failed: 'échec' }[r.status]} | ${r.detail.replace(/\|/g, '/')} |`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
   console.log(`${updated}/${results.length} parcs mis à jour`);
-  // Nothing at all: the workflow fails, so that the owner is told.
-  process.exitCode = updated === 0 ? 1 : 0;
+  // Parks still out of date and nothing obtained: the workflow fails, so that the owner is told.
+  // Every copy already recent: nothing to do, success.
+  const failed = results.filter((r) => r.status === 'failed').length;
+  process.exitCode = updated === 0 && failed > 0 ? 1 : 0;
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

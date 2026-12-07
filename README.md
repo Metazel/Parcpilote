@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.20.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.20.2 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -114,7 +114,7 @@ e2e/        recette navigateur (Playwright)
 - Notifications : permission demandée seulement quand le visiteur active les rappels.
 - Fiches d'attraction : précisions de la famille et tailles du flux gardées sur le téléphone (clés `parcpilote:fiches` et `parcpilote:fiches-flux`), validées à la relecture (types connus, tailles de 60 à 210 cm, âge de 0 à 18 ans, 400 attractions par parc au plus), effacées par « Effacer toutes mes données ». Requêtes du flux limitées à 3 à la fois et arrêtées après 10 échecs.
 - Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
-- Workflow « Données OpenStreetMap » (le 3 du mois) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
+- Workflow « Données OpenStreetMap » (du 3 au 6 du mois vers 4 h, heure creuse d'Overpass ; chaque nuit ne retélécharge que les parcs dont la copie a plus de 20 jours, en repartant de la branche du mois si elle existe) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
 - Hébergement recommandé : HTTPS statique, avec en en-têtes HTTP la même CSP plus `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` et `Referrer-Policy: no-referrer`.
 
 ## Mise en ligne
@@ -125,7 +125,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 254 tests unitaires, `npm audit` |
+| `verify` | types, lint, 256 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 72 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |

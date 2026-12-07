@@ -1,6 +1,6 @@
 {
   "name": "parcpilote",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "private": true,
   "description": "Assistant de visite de parc d'attractions : prochaine étape optimisée en temps réel (MVP Disneyland Paris).",
   "type": "module",

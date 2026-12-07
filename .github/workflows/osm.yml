@@ -1,5 +1,9 @@
 # ParcPilote — copies mensuelles des données OpenStreetMap servies par le site (static/osm/).
 #
+# Overpass (serveur public) est souvent saturé en journée : le téléchargement est tenté sur
+# quatre nuits de suite (du 3 au 6, vers 4 h à Paris, heure creuse). Chaque nuit ne retélécharge
+# que les parcs dont la copie a plus de 20 jours (FRESH_MS) ; les parcs déjà réussis sont gardés.
+#
 #   fetch   : télécharge chaque parc depuis Overpass (lecture seule, aucun droit d'écriture)
 #   propose : contrôle les fichiers produits et les pousse sur une branche donnees-osm-AAAA-MM
 #
@@ -14,8 +18,8 @@ name: Données OpenStreetMap
 
 on:
   schedule:
-    # Le 3 de chaque mois vers 4 h (heure de Paris), heure creuse pour Overpass.
-    - cron: "23 3 3 * *"
+    # Du 3 au 6 de chaque mois vers 4 h (heure de Paris), heure creuse pour Overpass.
+    - cron: "23 3 3-6 * *"
   workflow_dispatch:
 
 permissions: {}
@@ -35,6 +39,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Reprendre les copies déjà obtenues ce mois-ci
+        # Si la branche du mois existe (nuit précédente, PR pas encore fusionnée), ses copies
+        # servent de point de départ : les parcs déjà réussis ne sont pas retéléchargés.
+        run: |
+          branch="donnees-osm-$(date -u +%Y-%m)"
+          if git fetch --quiet --depth=1 origin "refs/heads/${branch}"; then
+            git checkout FETCH_HEAD -- static/osm
+            echo "Copies reprises de ${branch}."
+          else
+            echo "Pas de branche ${branch} : départ de main."
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
