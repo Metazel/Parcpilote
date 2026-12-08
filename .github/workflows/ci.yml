@@ -1,6 +1,6 @@
 # ParcPilote — vérification, recette et publication sur GitHub Pages.
 #
-#   verify  : types, lint, 256 tests unitaires, audit npm
+#   verify  : types, lint, 259 tests unitaires, banc d'essai, audit npm
 #   build   : PWA (dist/) et fichier unique (dist-single/) ; prépare l'artefact Pages sur main
 #   e2e     : 72 scénarios Playwright (dont RGAA), captures en artefact
 #   deploy  : publication GitHub Pages (push ou lancement manuel sur main uniquement)
@@ -47,6 +47,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: npm run sim
       - run: npm audit --audit-level=high
 
   build:

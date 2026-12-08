@@ -1,6 +1,6 @@
 {
   "name": "parcpilote",
-  "version": "0.20.2",
+  "version": "0.21.0",
   "private": true,
   "description": "Assistant de visite de parc d'attractions : prochaine étape optimisée en temps réel (MVP Disneyland Paris).",
   "type": "module",
@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "test:e2e": "python3 e2e/run_e2e.py",
     "check": "npm run typecheck && npm run lint && npm run test",
-    "osm:site": "node scripts/osm-site.mjs"
+    "osm:site": "node scripts/osm-site.mjs",
+    "sim": "vitest run --config vitest.sim.config.ts"
   },
   "dependencies": {
     "leaflet": "1.9.4",

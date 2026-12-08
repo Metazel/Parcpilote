@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.20.2 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.21.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -73,6 +73,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 npm install
 npm run dev            # développement
 npm run check          # types stricts + lint + tests unitaires
+npm run sim            # banc d'essai : journées simulées en accéléré, rapports dans sim/rapports/
 npm run build          # PWA installable dans dist/
 npm run build:single   # un seul fichier HTML autonome dans dist-single/
 npm run test:e2e       # recette navigateur : pip install -r e2e/requirements.txt, après les deux builds
@@ -88,6 +89,7 @@ src/
   workers/  calcul du plan hors du fil principal
   ui/       écrans Preact, styles, polices auto-hébergées
 tests/      tests unitaires (Vitest)
+sim/        banc d'essai : parc synthétique, personas, imprévus, rapports QA
 e2e/        recette navigateur (Playwright)
 ```
 
@@ -125,7 +127,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 256 tests unitaires, `npm audit` |
+| `verify` | types, lint, 259 tests unitaires, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 72 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
@@ -158,6 +160,16 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 ## Plans servis par le site (0.11.0)
 
 Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s constatés le 05/12/2026). Les données OpenStreetMap de chaque parc sont donc téléchargées une fois par mois par GitHub, contrôlées (structure, taille, attribution, réponse partielle refusée si elle perd plus de la moitié des allées) puis publiées avec le site. Le téléphone les lit sur le site lui-même : plus rapide, sans service tiers pendant la visite, et Overpass ne sert plus qu'en secours. Un parc dont le téléchargement échoue garde sa copie du mois précédent.
+
+## Banc d'essai (0.21.0)
+
+Tester l'application sans visiteurs ni parc ouvert : `npm run sim` joue des journées complètes en accéléré contre le **vrai code** (adaptateur de flux, catalogue, planificateur, store), et écrit un rapport QA par journée dans `sim/rapports/`.
+
+- **Parc synthétique** (`sim/feed.ts`) : Disneyland Paris servi comme le flux ThemeParks.wiki (affluence réglable, courbe de la journée, Single Rider, Premier Access, séances), avec les plans OpenStreetMap du site ; pannes, pics d'attente et séances annulées injectés à l'heure voulue. Attente réelle = attente affichée ±20 %. Le Puy du Fou tourne en mode estimé avec un programme fictif importé.
+- **Personas** (`sim/scenarios.ts`) : composition, rythme réel de marche (plus lent ou plus rapide que le rythme déclaré), durée réelle des repas, marge voulue avant un spectacle, envies, imprévus (besoin pressant, pause, escapade, rendez-vous, météo, boutique…).
+- **Déroulé** (`sim/engine.ts`) : le groupe suit la prochaine étape de l'appli, marche, fait la vraie file (qui peut tomber en panne pendant qu'il y est), mange, regarde, coche « Fait » ; les imprévus surviennent à leur heure, y compris en pleine file.
+- **Contrôles** : invariants qui font échouer la CI (marche plus rapide qu'un adulte pressé en ligne droite, attraction trop grande pour le plus petit, spectacle ou table manqués, rendez-vous raté, pique-nique sans trajet) ; frictions et angles morts relevés dans le rapport sans bloquer.
+- Trois journées livrées : famille de trois générations qui se scinde, ados accros aux sensations, gastronomes et seniors au Puy du Fou. Lancé à chaque PR dans le job « Vérifier ».
 
 ## Limites connues
 

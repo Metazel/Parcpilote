@@ -5,7 +5,7 @@
 ## Le produit
 
 - Application web installable (PWA) d'aide à la visite de parcs d'attractions. À tout moment, elle donne la meilleure prochaine étape pour le groupe. Elle tient compte des attentes en direct, de la marche, des spectacles, des repas, du Single Rider, du Premier Access, de la Carte Facilité, des attractions répétées et du groupe scindé.
-- Version : voir `package.json` (0.20.2 au 07/12/2026). Le site est publié sur https://metazel.github.io/Parcpilote/ à chaque push sur `main`.
+- Version : voir `package.json` (0.21.0 au 08/12/2026). Le site est publié sur https://metazel.github.io/Parcpilote/ à chaque push sur `main`.
 - Parcs couverts (`src/data/destinations.ts`) :
   - **En direct** (données ThemeParks.wiki) : Disneyland Paris, Parc Astérix, Europa-Park, Futuroscope, Nigloland, Walibi Rhône-Alpes, Walibi Belgium, Walibi Holland, Gardaland, Mirabilandia et PortAventura World.
   - **Mode estimé** : Puy du Fou et Parc Spirou. Les attentes sont estimées et corrigeables ; les spectacles, séances et horaires sont saisis par le visiteur ou importés depuis le texte du programme qu'il colle (`src/data/programme.ts`, `importProgramme` du store).
@@ -31,6 +31,7 @@
 ```bash
 npm ci
 npm run check          # types + lint + tests unitaires
+npm run sim            # banc d'essai : journées simulées, rapports dans sim/rapports/
 npm run build && npm run build:single
 python3 e2e/run_e2e.py # recette navigateur (serveur local, API simulées)
 ```
@@ -98,6 +99,7 @@ Depuis l'environnement Claude, api.themeparks.wiki, Overpass et Nominatim sont i
 - 0.20.0 (06/12) : groupes séparés (demande du propriétaire ; choix : point par message + partage de position des messageries existantes, pas de serveur). `src/data/groups.ts` (liens `#groupe=1~parc~nom~minute~lieu~lat,lon~id~suivant~minute` et `#rdv=1~parc~de~lieu~lat,lon~id~minute~durée`, validés, 12 h max, 5 km du parc), `DayProgress.groups` et `meeting`, `settings.groupName`. Store : `placeChoices`, `statusToSend`, `receiveStatus`, `offerMeeting`/`answerMeeting`, `setMeeting` (rendez-vous planifié comme un spectacle `MEET_ID` ajouté au catalogue du seul planificateur), `mergePreview`/`applyMerge` (fusion des listes, points à arbitrer, `planInputNow` extrait de `recompute`). UI : `Groups.tsx` (`GroupsPanel`, `MeetingOffer`, `MergeDialog`), « Finir la visite ensemble » dans `ShareOffer`, groupes sur la carte.
 - 0.20.1 (06/12) : libellé « Refaire quel type d'attraction ? » au-dessus de la liste (il se coupait en colonne étroite).
 - 0.20.2 (07/12) : Overpass saturé en journée (relances du 06 et 07/12 à 15 h et 21 h UTC : 0/13 puis 7/13 parcs). Demande du propriétaire : téléchargement aux heures creuses, tenté du 3 au 6 du mois vers 4 h (Paris) ; une copie de moins de 20 jours n'est pas retéléchargée (`FRESH_MS`, statut `fresh`), échec du workflow seulement si aucun parc obtenu alors que certains restent à faire.
+- 0.21.0 (08/12) : banc d'essai demandé par le propriétaire (« ne pas dépendre de personnes réelles »). `sim/feed.ts` (`SyntheticDlp` : flux ThemeParks.wiki synthétique, événements `down`/`wait`/`no-show`, copies OSM du site redatées), `sim/engine.ts` (`Sim` : le persona suit le plan, marche et files réelles, imprévus à l'heure y compris en pleine file, invariants = bugs qui font échouer, frictions et angles morts au rapport), `sim/scenarios.ts` (3 journées), `sim/report.ts`, `vitest.sim.config.ts`, `npm run sim` dans le job « Vérifier ». Bug trouvé et corrigé : un spectacle (ou rendez-vous) pour lequel le groupe était parti sortait du plan avec « Impossible d'arriver à temps » pendant l'attente ou le spectacle (`PlanInput.atShowId`, `HELD_SHOW_GRACE_MIN`, message « est passé » pour un spectacle commencé).
 - TypeScript 7 : PR #16 fermée le 09/11 à la demande du propriétaire (typescript-eslint ne le gère pas). La tâche du lundi surveille et rouvre la PR (`@dependabot reopen`) quand ce sera possible ; fusion soumise à accord (majeure).
 - Sécurité de l'outillage (05/12, PR #25, option A) : avis critique `cross-spawn` (via eslint) corrigé en 7.1.2, et alerte minimatch close par typescript-eslint 8.74.0 (minimatch 11), le correctif amont qu'attendait le propriétaire. `npm audit` : 0 vulnérabilité.
 - Puy du Fou : **pas d'autorisation** de reprendre le programme (réponse du propriétaire le 05/11). La tâche quotidienne de reprise est abandonnée. Alternative livrée en 0.7.0 : lien vers le programme officiel et import du texte copié par le visiteur depuis une photo (analyse sur le téléphone, rien de republié).
