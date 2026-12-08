@@ -2,7 +2,7 @@ import { parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import { typicalWait } from '../domain/waits';
 import type { Attraction, LiveAttraction, LiveSnapshot, ParkHours, ParkInfo, Place, Show } from '../domain/types';
 import type { CompactSight } from '../domain/walkGraph';
-import type { CatalogCache, CustomPlace, DayProgress } from '../state/storage';
+import type { CatalogCache, CustomPlace, DayProgress, FreeVisit } from '../state/storage';
 import { normalizeName } from './catalog';
 import { hashString } from './demo';
 import { type DestinationDef, destination } from './destinations';
@@ -35,6 +35,25 @@ function place(kind: 'ride' | 'show', id: string, name: string, park: ParkInfo, 
   return kind === 'show'
     ? ({ kind, id, name, park: park.id, land, lat: at.lat, lon: at.lon, durationMin: durationMin ?? SHOW_DURATION_MIN, arriveBeforeMin: SHOW_ARRIVE_BEFORE } satisfies Show)
     : ({ kind, id, name, park: park.id, land, lat: at.lat, lon: at.lon, durationMin: durationMin ?? RIDE_DURATION_MIN, minHeightCm: 0, singleRider: false, premierAccess: false, intensity: 1 } satisfies Attraction);
+}
+
+/** Typical length of a « visite libre » (labyrinth, garden, village), minutes. */
+export const FREE_VISIT_MIN = 20;
+
+/**
+ * Places the visitor marked « visite libre » become rides (no session, a visit length, a wait
+ * the visitor can correct); unmarked ones go back to shows with the usual estimates.
+ */
+export function withFreeVisits(catalog: ReadonlyMap<string, Place>, visits: readonly FreeVisit[], destId: string, unmark?: string): Map<string, Place> {
+  const out = new Map(catalog);
+  for (const v of visits) {
+    const p = out.get(v.id);
+    if (v.dest !== destId || !p || p.kind !== 'show') continue;
+    out.set(v.id, { kind: 'ride', id: p.id, name: p.name, park: p.park, land: p.land, lat: p.lat, lon: p.lon, durationMin: v.durationMin, minHeightCm: 0, singleRider: false, premierAccess: false, intensity: 1 } satisfies Attraction);
+  }
+  const back = unmark === undefined ? undefined : out.get(unmark);
+  if (back?.kind === 'ride') out.set(back.id, { kind: 'show', id: back.id, name: back.name, park: back.park, land: back.land, lat: back.lat, lon: back.lon, durationMin: SHOW_DURATION_MIN, arriveBeforeMin: SHOW_ARRIVE_BEFORE } satisfies Show);
+  return out;
 }
 
 /** Visitor-added places of a destination, placed at the park gate. */

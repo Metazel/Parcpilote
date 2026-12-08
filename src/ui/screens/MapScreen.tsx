@@ -28,6 +28,8 @@ const LAYERS: ReadonlyArray<{ id: Layer; label: string }> = [
   { id: 'picnic', label: 'Pique-nique' },
   { id: 'toilets', label: 'Toilettes' },
   { id: 'water', label: "Points d'eau" },
+  { id: 'rest', label: 'Bancs et abris' },
+  { id: 'shop', label: 'Boutiques' },
 ];
 
 const NEARBY: ReadonlyArray<{ id: NearbyKind; label: string }> = [
@@ -36,6 +38,8 @@ const NEARBY: ReadonlyArray<{ id: NearbyKind; label: string }> = [
   { id: 'picnic', label: 'Pique-nique' },
   { id: 'ride', label: 'Attractions' },
   { id: 'water', label: "Points d'eau" },
+  { id: 'rest', label: 'Bancs et abris' },
+  { id: 'shop', label: 'Boutiques' },
 ];
 
 /** What a service point offers, in words (never colour alone). */

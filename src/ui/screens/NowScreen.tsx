@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../../domain/time';
 import type { PlanStep } from '../../domain/types';
-import type { PauseKind } from '../../state/storage';
+import { ESCAPE_MAX_RIDES, type PauseKind } from '../../state/storage';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, QUEUE_LABEL, STEP_LABEL, euros, inMinutes, minutes, parkClass, parkShort, stepTitle, whereLabel } from '../format';
@@ -219,7 +219,14 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
       )}
       <OthersNote step={step} />
       {meal && <MealNotes step={step} />}
-      {late && <p class="queue-note">Départ conseillé dépassé : y aller maintenant reste possible si vous vous pressez.</p>}
+      {late ? (
+        <p class="queue-note">Départ conseillé dépassé : y aller maintenant reste possible si vous vous pressez.</p>
+      ) : (
+        step.kind === 'show' && step.latestDepartAt !== null && step.departAt > step.latestDepartAt && (
+          <p class="queue-note">Moins de marge que voulu : arrivée {Math.round((step.startAt - step.arriveAt) / MINUTE)} min avant le début, places sans doute moins bonnes.</p>
+        )
+      )}
+      {step.kind === 'ride' && <UnusualWait rideId={step.targetId} />}
       {booking && <EasyAccessForm step={step} />}
       {!booking && (
         <button class="btn btn-primary btn-block" type="button" onClick={act(() => store.completeStep(step))}>
@@ -256,11 +263,13 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
   );
 }
 
-type Need = 'toilets' | 'water' | 'food' | 'pause';
+type Need = 'toilets' | 'water' | 'food' | 'rest' | 'shop' | 'pause';
 const NEEDS: ReadonlyArray<readonly [Need, string]> = [
   ['toilets', 'Toilettes'],
   ['water', 'Eau'],
   ['food', 'Manger'],
+  ['rest', 'S’asseoir'],
+  ['shop', 'Boutique'],
   ['pause', 'Pause'],
 ];
 
@@ -346,7 +355,11 @@ function NeedPanel({ go }: { go: (tab: Tab) => void }) {
             ))}
           </ul>
         ) : (
-          <p class="muted">Aucun lieu de ce type connu : les données OpenStreetMap ne sont pas chargées (réseau requis une première fois).</p>
+          <p class="muted">
+            {need === 'rest' || need === 'shop'
+              ? 'Aucun lieu de ce type connu dans ce parc pour l’instant (données OpenStreetMap).'
+              : 'Aucun lieu de ce type connu : les données OpenStreetMap ne sont pas chargées (réseau requis une première fois).'}
+          </p>
         )
       )}
     </section>
@@ -646,6 +659,19 @@ export function NowScreen({ go, report }: Props) {
  * « Escapade des grands »: the older ones leave for a ride the little ones cannot do, and
  * rejoin the group. Their return time and the meeting place follow the group's plan.
  */
+/** A queue far longer than usual at this time: say so, the « Plus tard » button is just below. */
+function UnusualWait({ rideId }: { rideId: string }) {
+  const store = useStore();
+  useAppState();
+  const w = store.unusualWait(rideId);
+  if (!w) return null;
+  return (
+    <p class="queue-note">
+      Attente inhabituelle : {minutes(w.now)} au lieu d’environ {minutes(w.usual)} à cette heure. « Plus tard » la remet dans le plan dans une heure.
+    </p>
+  );
+}
+
 function EscapePanel() {
   const store = useStore();
   const { persisted, plan, catalog, now } = useAppState();
@@ -655,9 +681,11 @@ function EscapePanel() {
   if (!profile || profile.bigHeightCm === null || profile.smallestHeightCm === null) return null;
   if (escape) {
     const late = now > escape.returnAt;
+    const done = new Set([escape.rideId, ...escape.before.map((b) => b.id)]);
+    const more = escape.before.length + 1 < ESCAPE_MAX_RIDES ? store.escapeOptions().filter((o) => !done.has(o.ride.id)).slice(0, 3) : [];
     return (
       <section class="panel escape escape-on" aria-labelledby="escape-title">
-        <h2 id="escape-title">Escapade des grands : {escape.name}</h2>
+        <h2 id="escape-title">Escapade des grands : {[...escape.before.map((b) => b.name), escape.name].join(', puis ')}</h2>
         <p>
           Retour prévu vers <strong class="num">{formatHM(escape.returnAt)}</strong>
           {escape.meet ? (
@@ -669,6 +697,24 @@ function EscapePanel() {
           )}
         </p>
         {late && <p class="queue-note">L’heure prévue est passée : un appel ou un message pour se retrouver ?</p>}
+        {!late && more.length > 0 && (
+          <details class="escape-more">
+            <summary>Ils veulent en enchaîner une autre</summary>
+            <ul class="waits escape-list" aria-label="Attraction à enchaîner pour les grands">
+              {more.map((o) => (
+                <li key={o.ride.id}>
+                  <span>
+                    <span class="nearby-name">{o.ride.name}</span>
+                    <span class="muted num"> {minutes(o.waitMin)} d’attente</span>
+                  </span>
+                  <button class="btn btn-small" type="button" aria-label={`Ils enchaînent : ${o.ride.name}`} onClick={() => store.startEscape(o.ride.id)}>
+                    Ils enchaînent
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <div class="row">
           <button class="btn btn-primary" type="button" onClick={() => store.endEscape()}>
             Ils sont revenus !

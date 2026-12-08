@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { formatHM, parkWallTime } from '../../domain/time';
 import { EASY_ACCESS_MAX_PARTY, type GroupProfile, type MealMode, type MealPref, type MealSlot, type Pace, type ParkId } from '../../domain/types';
-import { DEFAULT_PROFILE, MEAL_WINDOWS, parseProfile } from '../../state/storage';
+import { DEFAULT_PROFILE, LEAVE_WINDOW, MEAL_WINDOWS, parseProfile } from '../../state/storage';
 import { useAppState, useStore } from '../context';
 import { DESTINATIONS, type DestinationDef } from '../../data/destinations';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL } from '../format';
@@ -28,6 +28,9 @@ interface Draft {
   /** « Escapade des grands »: some can leave the group for rides the little ones cannot do. */
   escape: boolean;
   bigHeight: string;
+  /** Leaving time, "HH:MM", empty: until closing. */
+  leaveAt: string;
+  showArrival: GroupProfile['showArrival'];
 }
 
 /** Members beyond the Carte Facilité party (holder + 4), who ride on their own. */
@@ -59,12 +62,12 @@ const minutesOf = (v: string) => {
   return t ? Number(t[1]) * 60 + Number(t[2]) : NaN;
 };
 
-type DraftField = 'size' | 'height' | 'bigHeight' | 'budget' | 'lunchAt' | 'dinnerAt';
+type DraftField = 'size' | 'height' | 'bigHeight' | 'budget' | 'lunchAt' | 'dinnerAt' | 'leaveAt';
 interface FieldProblem {
   readonly field: DraftField;
   readonly text: string;
 }
-const FIELD_IDS: Readonly<Record<DraftField, string>> = { size: 'size', height: 'height', bigHeight: 'big-height', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at' };
+const FIELD_IDS: Readonly<Record<DraftField, string>> = { size: 'size', height: 'height', bigHeight: 'big-height', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at', leaveAt: 'leave-at' };
 
 /** Field-level checks, each with a message that says how to fix the value. */
 function validateDraft(d: Draft): FieldProblem[] {
@@ -82,6 +85,8 @@ function validateDraft(d: Draft): FieldProblem[] {
     const m = minutesOf(meal.at);
     if (meal.enabled && !(m >= lo && m <= hi)) out.push({ field: `${slot}At`, text: `Choisissez une heure entre ${hhmm(lo)} et ${hhmm(hi)}.` });
   }
+  const leave = minutesOf(d.leaveAt);
+  if (d.leaveAt.trim() !== '' && !(leave >= LEAVE_WINDOW[0] && leave <= LEAVE_WINDOW[1])) out.push({ field: 'leaveAt', text: `Choisissez une heure entre ${hhmm(LEAVE_WINDOW[0])} et ${hhmm(LEAVE_WINDOW[1])}, ou laissez vide.` });
   return out;
 }
 
@@ -221,6 +226,8 @@ function toDraft(p: GroupProfile): Draft {
     easyAccess: p.easyAccess,
     escape: p.bigHeightCm !== null,
     bigHeight: p.bigHeightCm === null ? '' : String(p.bigHeightCm),
+    leaveAt: p.leaveAtMin === null ? '' : hhmm(p.leaveAtMin),
+    showArrival: p.showArrival,
   };
 }
 
@@ -239,6 +246,8 @@ function fromDraft(d: Draft): GroupProfile | null {
     emhAccess: d.emhAccess,
     easyAccess: d.easyAccess,
     bigHeightCm: d.hasChild && d.escape ? toNum(d.bigHeight) : null,
+    leaveAtMin: d.leaveAt.trim() === '' ? null : minutesOf(d.leaveAt),
+    showArrival: d.showArrival,
   });
 }
 
@@ -641,6 +650,37 @@ export function ProfileScreen({ onboarding, onDone }: { onboarding: boolean; onD
             <input type="checkbox" checked={draft.stroller} onChange={(e) => set('stroller', (e.target as HTMLInputElement).checked)} />
             <span>Avec une poussette</span>
           </label>
+
+          <div class="field">
+            <label for="leave-at">Heure de départ du parc (facultatif)</label>
+            <input
+              id="leave-at"
+              type="time"
+              value={draft.leaveAt}
+              aria-invalid={errorOf('leaveAt') ? 'true' : undefined}
+              aria-describedby={errorOf('leaveAt') ? 'leave-at-error leave-at-hint' : 'leave-at-hint'}
+              onInput={(e) => set('leaveAt', (e.target as HTMLInputElement).value)}
+            />
+            <span class="hint" id="leave-at-hint">
+              Le plan s’arrête avant cette heure. Vide : jusqu’à la fermeture.
+            </span>
+            <FieldError id="leave-at-error" text={errorOf('leaveAt')} />
+          </div>
+
+          <fieldset>
+            <legend>Avant un spectacle</legend>
+            <div class="segmented joined">
+              <label>
+                <input type="radio" name="show-arrival" checked={draft.showArrival === 'advised'} onChange={() => set('showArrival', 'advised')} />
+                <span>Bien placés</span>
+              </label>
+              <label>
+                <input type="radio" name="show-arrival" checked={draft.showArrival === 'just'} onChange={() => set('showArrival', 'just')} />
+                <span>Juste à l’heure</span>
+              </label>
+            </div>
+            <p class="hint">Bien placés : arriver aussi tôt que conseillé selon l’affluence. Juste à l’heure : 10 min avant, places moins bonnes.</p>
+          </fieldset>
 
           {(['lunch', 'dinner'] as const).map((slot) => (
             <MealFields

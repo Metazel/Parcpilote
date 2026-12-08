@@ -290,7 +290,7 @@ export class Sim {
     }
     if (step.walkMin === 0 && distM > 150) this.find('bug', `Aucune marche prévue vers ${step.name} alors qu'il est à ${Math.round(distM)} m.`);
     const walk = this.realWalk(step.walkMin);
-    const arrive = this.clock.t + walk * MINUTE;
+    let arrive = this.clock.t + walk * MINUTE;
     this.walkMin += walk;
     this.walkM += distM;
     let end: number;
@@ -303,7 +303,7 @@ export class Sim {
         this.find('bug', `${step.name} : arrivée ${formatHM(arrive)} après le début (${formatHM(step.startAt)}).`);
       } else if (margin < s.showMarginMin) {
         this.showsOnTime++;
-        this.find('friction', `${step.name} : arrivée ${margin} min avant le début, le groupe voulait ${s.showMarginMin} min (places, pas de choix de marge dans l'appli).`);
+        this.find('friction', `${step.name} : arrivée ${margin} min avant le début, le groupe voulait ${s.showMarginMin} min (marge choisie dans l’appli : « Bien placés »).`);
       } else this.showsOnTime++;
       if (margin > 45) this.find('friction', `${step.name} : arrivée ${margin} min avant le début ; l’appli n’a rien proposé à faire entre-temps.`);
       end = Math.max(arrive, step.startAt) + (step.endAt - step.startAt);
@@ -326,6 +326,11 @@ export class Sim {
       detail = `${step.meal?.mode ?? 'repas'}, ${real} min (prévu ${planned})`;
     } else {
       // A ride: the real queue, which may break down while the group is in it.
+      // Before opening: the group waits at the ride's entrance until the time the plan gave.
+      if (s.feed && step.arriveAt > arrive && s.feed.status(step.targetId, arrive) !== 'OPERATING' && s.feed.status(step.targetId, step.arriveAt) === 'OPERATING') {
+        this.idleMin += Math.round((step.arriveAt - arrive) / MINUTE);
+        arrive = step.arriveAt;
+      }
       const queue = step.queue === 'single' ? 'single' : step.kind === 'pa' || step.queue === 'premier' ? 'pa' : 'standby';
       const feed = s.feed;
       const firstWait = feed ? feed.actual(step.targetId, arrive, queue) : step.waitMin;
@@ -382,7 +387,9 @@ export class Sim {
     await this.advance(this.clock.t);
     for (let i = 0; i < 20 && !this.store.getState().graph; i++) await this.advance(this.clock.t);
     if (!this.store.getState().graph) this.find('angle-mort', 'Plan des allées OpenStreetMap non chargé : marche estimée à vol d’oiseau.');
-    this.store.saveProfile({ ...DEFAULT_PROFILE, ...s.profile });
+    // The group tells the app when it leaves (Groupe → heure de départ).
+    const [lh, lm] = s.leaveBy.split(':').map(Number) as [number, number];
+    this.store.saveProfile({ ...DEFAULT_PROFILE, leaveAtMin: lh * 60 + lm, ...s.profile });
     for (const [id, p, n] of s.wishes) {
       this.store.setWish(id, p);
       if (n && n > 1) this.store.setRepeat(id, n);
@@ -478,11 +485,11 @@ export class Sim {
       const name = this.store.getState().catalog.get(id)?.name ?? id;
       if (!this.timeline.some((x) => x.name === name)) {
         const why = this.journal.find((j) => j.kind === 'appli' && j.text.includes(`Impossible d’arriver à temps pour ${name}`));
-        this.find('friction', `${name} perdu${why ? ` : retiré par l’appli à ${formatHM(why.at)} (marge d’arrivée de l’appli dépassée), sans proposer d’y aller quand même avec moins de marge` : ''}.`);
+        this.find('friction', `${name} perdu${why ? ` : retiré par l’appli à ${formatHM(why.at)} ` : ''}.`);
       }
     }
     if (this.timeline.length > 0 && this.timeline[this.timeline.length - 1]!.to > leaveBy + 10 * MINUTE) {
-      this.find('angle-mort', `Heure de départ du groupe (${s.leaveBy}) : l’appli ne la connaît pas et planifie jusqu’à ${formatHM(this.timeline[this.timeline.length - 1]!.to)}.`);
+      this.find('friction', `Heure de départ du groupe (${s.leaveBy}) dépassée : la journée finit à ${formatHM(this.timeline[this.timeline.length - 1]!.to)}.`);
     }
     return this.outcome();
   }

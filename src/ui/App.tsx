@@ -55,6 +55,14 @@ function Alerts() {
         <div key={a.id} class={`alert ${a.level}`}>
           <span>
             <span class="num muted">{formatHM(a.at)}</span> {a.text}
+            {a.action && (
+              <>
+                {' '}
+                <button type="button" class="btn btn-small" onClick={() => store.runAlertAction(a.id)}>
+                  {a.action.label}
+                </button>
+              </>
+            )}
           </span>
           <button type="button" aria-label="Masquer l'alerte" onClick={() => store.dismissAlert(a.id)}>
             ×

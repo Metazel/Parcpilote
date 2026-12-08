@@ -12,7 +12,7 @@ const DUPLICATE_M = 35;
 /** 'auto' picnic rule: an area this far from every attraction is taken as outside the gates. */
 const PICNIC_OUTSIDE_M = 250;
 
-const DEFAULT_NAME: Readonly<Record<PoiKind, string>> = { toilets: 'Toilettes', food: 'Restauration', water: "Point d'eau", picnic: 'Aire de pique-nique' };
+const DEFAULT_NAME: Readonly<Record<PoiKind, string>> = { toilets: 'Toilettes', food: 'Restauration', water: "Point d'eau", picnic: 'Aire de pique-nique', rest: 'Banc ou abri', shop: 'Boutique' };
 
 function nearestPark(p: { lat: number; lon: number }, places: readonly Place[]): { park: ParkId; meters: number } | null {
   let best: { park: ParkId; meters: number } | null = null;

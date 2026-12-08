@@ -32,7 +32,7 @@ describe('a show the group left for', () => {
   });
 
   it('is still given up when the group never had time to go (picked too late)', async () => {
-    const clock = { t: at(17, 20) };
+    const clock = { t: at(17, 28) };
     store = new AppStore({ storage: new MemoryStorage(), fetchFn: null, realNow: () => clock.t });
     await store.refresh();
     store.saveProfile({ ...DEFAULT_PROFILE, lunch: { ...DEFAULT_PROFILE.lunch, enabled: false } });

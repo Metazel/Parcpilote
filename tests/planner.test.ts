@@ -200,8 +200,15 @@ describe('a show the group is already at', () => {
     const show = [...catalog.values()].find((p) => p.kind === 'show' && p.id === 'dlp-show-parade')!;
     const start = at(17, 30);
     const base = input({ now: at(17, 20), shows: [{ showId: show.id, start }], snapshot: snapshot({}, at(17, 20), { [show.id]: [start] }) });
-    // Not there: 10 minutes before a parade is too late to get a place.
-    expect(computePlan(base).droppedAnchors.map((d) => d.id)).toEqual([show.id]);
+    // Not there, 10 minutes before: past the advised margin, still reachable before it starts:
+    // kept (« on y va quand même »), the step showing less margin than wanted.
+    const hurry = computePlan(base);
+    expect(hurry.droppedAnchors).toEqual([]);
+    const go = hurry.steps.find((x) => x.targetId === show.id)!;
+    expect(go.departAt).toBeGreaterThan(go.latestDepartAt!);
+    expect(go.arriveAt).toBeLessThanOrEqual(start - 3 * MINUTE);
+    // Two minutes before: too late.
+    expect(computePlan({ ...base, now: at(17, 28), snapshot: snapshot({}, at(17, 28), { [show.id]: [start] }) }).droppedAnchors.map((d) => [d.id, d.reason])).toEqual([[show.id, 'late']]);
     // There (the group left for it): kept, whether before or during the show.
     const there = { ...base, position: { lat: show.lat, lon: show.lon, park: show.park, key: show.id }, positionKey: show.id, atShowId: show.id };
     const waiting = computePlan(there);

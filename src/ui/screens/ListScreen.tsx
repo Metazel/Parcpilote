@@ -25,7 +25,8 @@ const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string 
 
 function RideItem({ ride }: { ride: Attraction }) {
   const store = useStore();
-  const { persisted, snapshot } = useAppState();
+  const { persisted, snapshot, resort } = useAppState();
+  const freeVisit = !resort.def.live && persisted.freeVisits.some((v) => v.dest === resort.def.id && v.id === ride.id);
   const profile = persisted.profile;
   const current = persisted.wishes.find(([id]) => id === ride.id)?.[1] ?? 'none';
   const live = snapshot?.attractions[ride.id];
@@ -49,6 +50,14 @@ function RideItem({ ride }: { ride: Attraction }) {
         {doneTimes > 0 && <span class="tag">Faite{doneTimes > 1 ? ` ${doneTimes} fois` : ''}</span>}
       </div>
       <RemoveCustom id={ride.id} name={ride.name} />
+      {freeVisit && (
+        <p class="hint">
+          Visite libre, environ {ride.durationMin} min, sans séance : planifiée comme une attraction, attente estimée et corrigeable.{' '}
+          <button type="button" class="btn btn-quiet btn-small" onClick={() => store.setFreeVisit(ride.id, false)}>
+            Il y a des séances<span class="visually-hidden"> : {ride.name}</span>
+          </button>
+        </p>
+      )}
       <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} />
       {forBigs && <p class="hint escape-hint">Escapade des grands : ils peuvent la faire pendant que le groupe continue (écran Maintenant).</p>}
       {allowed || forBigs ? (
@@ -169,7 +178,7 @@ function ManualSessions({ show }: { show: Show }) {
 
 function ShowItem({ show }: { show: Show }) {
   const store = useStore();
-  const { persisted, snapshot, now, data } = useAppState();
+  const { persisted, snapshot, now, data, resort } = useAppState();
   const sessions = snapshot?.showtimes[show.id] ?? [];
   const picked = persisted.day.shows.find((s) => s.showId === show.id)?.start ?? null;
   const name = `show-${show.id}`;
@@ -206,6 +215,11 @@ function ShowItem({ show }: { show: Show }) {
         </div>
       )}
       {manual && <ManualSessions show={show} />}
+      {!resort.def.live && sessions.length === 0 && (
+        <button type="button" class="btn btn-small" onClick={() => store.setFreeVisit(show.id, true)}>
+          Visite libre, sans séance<span class="visually-hidden"> : {show.name}</span>
+        </button>
+      )}
     </fieldset>
   );
 }
