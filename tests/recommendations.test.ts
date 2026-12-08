@@ -149,3 +149,33 @@ describe('benches, shelters and souvenir shops (recommandation 10)', () => {
     expect(parseCompactOsm(JSON.parse(JSON.stringify(c)), at(9))?.pois).toHaveLength(2);
   });
 });
+
+describe('a show the plan cannot fit (banc d’essai, panorama)', () => {
+  it('is not left as a step that leads the group there too late', () => {
+    const now = at(16);
+    const plan = computePlan(
+      input({
+        now,
+        shows: [
+          { showId: magician.id, start: at(17, 15) },
+          { showId: parade.id, start: at(17, 30) },
+        ],
+        snapshot: snapshot({}, now, { [magician.id]: [at(17, 15)], [parade.id]: [at(17, 30)] }),
+      }),
+    );
+    const dropped = plan.droppedAnchors[0]!.id;
+    expect(plan.steps.some((s) => s.targetId === dropped)).toBe(false);
+    for (const s of plan.steps.filter((x) => x.kind === 'show')) expect(s.arriveAt).toBeLessThanOrEqual(s.startAt);
+  });
+
+  it('stays among the picks while it is only the current plan that cannot fit it', async () => {
+    const clock = { t: at(16) };
+    const store = new AppStore({ storage: new MemoryStorage(), fetchFn: null, realNow: () => clock.t });
+    stores.push(store);
+    await store.refresh();
+    store.saveProfile({ ...DEFAULT_PROFILE, lunch: { ...DEFAULT_PROFILE.lunch, enabled: false } });
+    store.pickShow(magician.id, at(17, 15));
+    store.pickShow(parade.id, at(17, 30));
+    expect(store.getState().persisted.day.shows).toHaveLength(2);
+  });
+});

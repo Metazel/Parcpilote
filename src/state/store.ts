@@ -241,6 +241,9 @@ export interface FreeTime {
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
 
+/** A failed reading of the rides' own documents is tried again after this long. */
+const ENTITY_FACTS_RETRY_MS = 6 * 3_600_000;
+
 /** A wait this many times the usual one, and this many minutes above it, is unusual. */
 const UNUSUAL_WAIT_RATIO = 1.6;
 const UNUSUAL_WAIT_MIN = 25;
@@ -266,6 +269,8 @@ export class AppStore {
   private osmDest = '';
   private readonly firedAlerts = new Set<string>();
   private weatherLoading = false;
+  /** Last attempt to read the rides' own documents, per park. */
+  private readonly entityFactsTried = new Map<string, number>();
   private nextWeatherAt = 0;
   /** Daily feed answers (attraction lists, schedules): downloaded once per park day. */
   private readonly structure = new StructureCache(() => parkDateKey(this.deps.realNow()));
@@ -727,6 +732,10 @@ export class AppStore {
     const def = this.def;
     if (!FEED_HEIGHTS.has(def.id) || this.entityFactsDest === def.id || this.entityFactsLoading === def.id) return;
     const real = this.deps.realNow();
+    // A failed attempt (feed without these documents, bad connection) is not retried at every
+    // refresh: at most once every few hours (found by the banc d'essai: ~200 requests a day).
+    const tried = this.entityFactsTried.get(def.id);
+    if (tried !== undefined && real - tried < ENTITY_FACTS_RETRY_MS) return;
     const cached = loadFeedFacts(this.deps.storage, def.id, real);
     if (cached) {
       this.useEntityFacts(def.id, cached);
@@ -735,6 +744,7 @@ export class AppStore {
     const ids = feedRideEntities(this.state.catalog);
     if (!this.deps.fetchFn || ids.length === 0) return;
     this.entityFactsLoading = def.id;
+    this.entityFactsTried.set(def.id, real);
     try {
       const facts = await fetchEntityFacts(this.deps.fetchFn, ids);
       // Keep a copy only when most rides answered: a bad connection must not hide heights for a month.
@@ -885,6 +895,7 @@ export class AppStore {
       previousNextId: prevFirst?.kind === 'ride' ? prevFirst.targetId : undefined,
       forcedNextId,
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
+      leaveAt: this.leaveAt(),
     };
     return input;
   }
@@ -970,7 +981,7 @@ export class AppStore {
     for (const d of plan.droppedAnchors) {
       const pick = this.state.persisted.day.shows.find((s) => s.showId === d.id);
       // A show that has started is simply over for us; one still ahead could not be reached.
-      if (d.reason === 'passed' || (pick && pick.start <= now)) this.pushAlert(`dropped:${d.id}`, 'info', `${d.name} est passé : retiré du plan.`);
+      if (d.reason === 'passed' || (pick && pick.start <= now)) this.pushAlert(`passed:${d.id}`, 'info', `${d.name} est passé : retiré du plan.`);
       else if (d.reason === 'overlap' && d.with && pick) {
         const keep = d.with.id === MEET_ID ? 'le rendez-vous' : `${d.with.name} (${formatHM(d.with.start)})`;
         // Both were chosen: the visitor decides which one to keep.
@@ -978,8 +989,10 @@ export class AppStore {
         this.pushAlert(`dropped:${d.id}`, 'warn', `${d.name} (${formatHM(pick.start)}) chevauche ${keep}, gardé : ${d.name} est retiré du plan.`, false, swap);
       } else this.pushAlert(`dropped:${d.id}`, 'warn', `Impossible d’arriver à temps pour ${d.name}.`);
     }
-    // Shows that can no longer be reached are removed from the day's picks.
-    const droppedIds = new Set(plan.droppedAnchors.map((d) => d.id));
+    // Shows over or out of reach whatever the plan are removed from the day's picks; one the plan
+    // cannot fit as it stands is kept, so that it comes back if the day allows it again (the
+    // group was still finishing a ride, a queue was shorter than announced).
+    const droppedIds = new Set(plan.droppedAnchors.filter((d) => d.reason === 'passed' || d.reason === 'too-late' || this.state.persisted.day.shows.some((x) => x.showId === d.id && x.start <= now)).map((d) => d.id));
     const shows = this.state.persisted.day.shows.filter((s) => !droppedIds.has(s.showId));
     if (shows.length !== this.state.persisted.day.shows.length) this.patchDay({ shows });
 

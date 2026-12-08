@@ -252,7 +252,11 @@ export type UnplannedReason = 'closed' | 'height' | 'time' | 'done' | 'repeat';
 export interface DroppedAnchor {
   readonly id: string;
   readonly name: string;
-  readonly reason: 'passed' | 'late' | 'overlap';
+  /**
+   * `passed`: started already; `too-late`: cannot be reached before it starts whatever the plan;
+   * `late`: not with the plan as it stands (may come back); `overlap`: clashes with another fixed step.
+   */
+  readonly reason: 'passed' | 'too-late' | 'late' | 'overlap';
   /** Overlap: the fixed step kept instead. */
   readonly with: { readonly id: string; readonly name: string; readonly start: number } | null;
 }

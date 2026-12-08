@@ -208,7 +208,7 @@ describe('a show the group is already at', () => {
     expect(go.departAt).toBeGreaterThan(go.latestDepartAt!);
     expect(go.arriveAt).toBeLessThanOrEqual(start - 3 * MINUTE);
     // Two minutes before: too late.
-    expect(computePlan({ ...base, now: at(17, 28), snapshot: snapshot({}, at(17, 28), { [show.id]: [start] }) }).droppedAnchors.map((d) => [d.id, d.reason])).toEqual([[show.id, 'late']]);
+    expect(computePlan({ ...base, now: at(17, 28), snapshot: snapshot({}, at(17, 28), { [show.id]: [start] }) }).droppedAnchors.map((d) => [d.id, d.reason])).toEqual([[show.id, 'too-late']]);
     // There (the group left for it): kept, whether before or during the show.
     const there = { ...base, position: { lat: show.lat, lon: show.lon, park: show.park, key: show.id }, positionKey: show.id, atShowId: show.id };
     const waiting = computePlan(there);

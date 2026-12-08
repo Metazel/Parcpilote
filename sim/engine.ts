@@ -4,7 +4,7 @@ import type { GroupProfile, MealSlot, PlanStep, Position, Priority } from '../sr
 import type { FetchFn } from '../src/data/themeparks';
 import { DEFAULT_PROFILE, type StorageLike } from '../src/state/storage';
 import { AppStore, MEET_ID } from '../src/state/store';
-import type { SyntheticDlp } from './feed';
+import type { FeedEvent } from './feed';
 
 /**
  * Accelerated park day: a persona follows ParcPilote's real plan, minute by simulated minute.
@@ -54,6 +54,14 @@ export interface ChaosEvent {
   readonly run: (ctx: Ctx) => void | Promise<void>;
 }
 
+/** What the engine needs from a synthetic park: the truth on the ground, and the requests served. */
+export interface SimFeed {
+  readonly events: FeedEvent[];
+  readonly requests: Map<string, number>;
+  status(id: string, t: number): 'OPERATING' | 'DOWN' | 'CLOSED';
+  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa'): number;
+}
+
 export interface Scenario {
   readonly id: string;
   readonly title: string;
@@ -82,7 +90,7 @@ export interface Scenario {
   readonly buyPremierAccess: boolean;
   readonly dest: string;
   readonly fetch: (clock: { readonly t: number }) => FetchFn;
-  readonly feed?: SyntheticDlp;
+  readonly feed?: SimFeed;
 }
 
 export interface Outcome {
@@ -497,8 +505,12 @@ export class Sim {
   private outcome(): Outcome {
     const st = this.store.getState();
     const req = this.sc.feed?.requests;
-    if (req && (req.get('children') ?? 0) > 4) {
-      this.find('friction', `Frugalité : la structure du parc (liste des attractions, horaires, destinations) est retéléchargée à chaque actualisation (${req.get('children')} fois la liste des attractions, ${req.get('destinations') ?? 0} fois les destinations), alors qu’elle ne change pas dans la journée.`);
+    // Frugality invariants: the park's structure once a day, failed extra reads not retried at every refresh.
+    if (req && (req.get('children') ?? 0) > 2) {
+      this.find('bug', `Frugalité : la liste des attractions est retéléchargée ${req.get('children')} fois dans la journée (une seule attendue).`);
+    }
+    if (req && (req.get('other') ?? 0) > 60) {
+      this.find('bug', `Frugalité : ${req.get('other')} requêtes inutiles (documents absents redemandés à chaque actualisation).`);
     }
     const done = st.persisted.day.done;
     const musts = this.sc.wishes.filter(([, p]) => p === 'must').map(([id]) => id);
