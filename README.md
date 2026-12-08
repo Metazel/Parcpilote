@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.21.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.21.1 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -25,7 +25,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
 | Les grands veulent une attraction interdite aux petits | Groupe → « Des plus grands peuvent faire certaines attractions sans les petits » et leur taille. Ces attractions restent dans Ma liste (« Escapade des grands ») sans entrer dans le plan du groupe. Maintenant → **« Escapade des grands »** : les attractions possibles avec le temps aller-retour (celles de la liste d'abord, le bon moment signalé quand la famille fait une attraction douce), puis l'heure de retour et le **lieu de rendez-vous** pris dans le plan du groupe ; « Ils sont revenus ! » ajoute un tampon « (les grands) » au carnet. |
 | La liste est faite et il reste du temps | Maintenant → **« Votre liste est faite : il reste 1 h 40 »** avant la fermeture ou avant le spectacle choisi pour la fin de journée (le retour à temps est compté). « Presque personne à… » pour les attractions à 5 min d'attente ou moins, choix du type à refaire (ou une déjà faite), et les attractions qui tiennent, les plus rapides d'abord ; « On y va » en fait la prochaine étape. |
-| Le groupe se sépare | Maintenant → **« Groupes séparés »** : « Dire où on est » envoie par message le nom du groupe, le lieu (prochaine étape, dernière étape, lieu proche ou position GPS si on la choisit) et l'étape suivante ; le téléphone qui ouvre le lien affiche « les ados : Big Thunder Mountain, il y a 10 min », sur la carte aussi. Pour une position en direct, la messagerie de la famille (partage de position) fait déjà très bien. |
+| Le groupe se sépare | Maintenant → **« Groupes séparés »** : « Dire où on est » envoie par message le nom du groupe, le lieu (prochaine étape, dernière étape, lieu proche ou position GPS si on la choisit) et l'étape suivante ; le téléphone qui ouvre le lien affiche « les ados : Big Thunder Mountain, il y a 10 min », sur la carte aussi. Un téléphone qui n'a pas encore ParcPilote l'ouvre dans le navigateur : il passe sur le parc du message, montre les nouvelles et demande un nom de groupe pour pouvoir répondre. Pour une position en direct, la messagerie de la famille (partage de position) fait déjà très bien. |
 | Se retrouver | **« Proposer un rendez-vous »** : lieu, heure, temps ensemble ; le rendez-vous entre dans le plan comme un spectacle (on y est à l'heure, la marche est comptée) et s'envoie à l'autre groupe, dont le téléphone demande avant de l'ajouter. |
 | Finir la visite ensemble | L'autre groupe envoie sa liste ; en ouvrant le lien, **« Finir la visite ensemble »** montre ce qu'il faut arbitrer : ce que les deux veulent (la priorité la plus haute gagne), ce qui n'est que dans une liste, ce qui devient trop grand pour le plus petit (escapade des grands possible) et ce qui ne tiendrait plus avant la fermeture. Une seule liste, nombre de personnes et taille du plus petit mis à jour. |
 | Faire découvrir l'application | Aide et avis → **« Envoyer le lien de ParcPilote »** : le lien et la façon de l'installer, par le partage du téléphone ; ni liste ni réglages. |
@@ -127,9 +127,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 259 tests unitaires, `npm audit` |
+| `verify` | types, lint, 261 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 72 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 73 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

@@ -101,6 +101,16 @@ function fields(hash: string, prefix: string, count: number): string[] | null {
   }
 }
 
+/**
+ * Where the park of a message is: a fixed point (tests), or a lookup by the message's own park,
+ * so that a message for another park than the one on screen can still be checked and offered.
+ */
+export type ParkLocator = GeoPoint | null | ((dest: DestinationId) => GeoPoint | null);
+
+function locate(park: ParkLocator, dest: DestinationId): GeoPoint | null {
+  return typeof park === 'function' ? park(dest) : park;
+}
+
 function destOf(v: string): DestinationId | null {
   return (DESTINATION_IDS as readonly string[]).includes(v) ? (v as DestinationId) : null;
 }
@@ -133,16 +143,16 @@ function sharedPlace(label: string, at: string, id: string, park: GeoPoint | nul
 
 /**
  * Reads « where we are » from an address fragment; null when absent, unreadable, too old,
- * from another park than `park` locates, or tampered with.
+ * farther than 5 km from its park (as `park` locates it), or tampered with.
  */
-export function parseStatus(hash: string, now: number, park: GeoPoint | null): GroupStatus | null {
+export function parseStatus(hash: string, now: number, park: ParkLocator): GroupStatus | null {
   const f = fields(hash, GROUP_PREFIX, 9);
   if (!f) return null;
   const [, d, name, at, label, pos, id, nextLabel, nextAt] = f as [string, string, string, string, string, string, string, string, string];
   const dest = destOf(d);
   const cleanName = cleanGroupName(name);
   const when = instant(at, now - STATUS_MAX_AGE_MS, now + 10 * MINUTE);
-  const place = sharedPlace(label, pos, id, park);
+  const place = dest ? sharedPlace(label, pos, id, locate(park, dest)) : null;
   if (!dest || !cleanName || cleanName !== name || when === null || !place) return null;
   let next: GroupStatus['next'] = null;
   if (nextLabel !== '' || nextAt !== '') {
@@ -155,14 +165,14 @@ export function parseStatus(hash: string, now: number, park: GeoPoint | null): G
 }
 
 /** Reads a meeting proposal; null when absent, unreadable, already past or tampered with. */
-export function parseMeeting(hash: string, now: number, park: GeoPoint | null): MeetingProposal | null {
+export function parseMeeting(hash: string, now: number, park: ParkLocator): MeetingProposal | null {
   const f = fields(hash, MEET_PREFIX, 8);
   if (!f) return null;
   const [, d, from, label, pos, id, at, minutes] = f as [string, string, string, string, string, string, string, string];
   const dest = destOf(d);
   const cleanFrom = cleanGroupName(from);
   const when = instant(at, now, now + 16 * 60 * MINUTE);
-  const place = sharedPlace(label, pos, id, park);
+  const place = dest ? sharedPlace(label, pos, id, locate(park, dest)) : null;
   const n = /^\d{1,3}$/.test(minutes) ? Number(minutes) : NaN;
   if (!dest || !cleanFrom || cleanFrom !== from || when === null || !place || !(n >= MEET_MIN_DURATION && n <= MEET_MAX_DURATION)) return null;
   return { dest, from: cleanFrom, place, at: when, minutes: n };

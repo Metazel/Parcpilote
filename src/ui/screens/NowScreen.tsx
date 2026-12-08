@@ -534,6 +534,7 @@ export function NowScreen({ go, report }: Props) {
             Préparer une visite à venir
           </button>
         </div>
+        {(persisted.day.groups.length > 0 || persisted.day.meeting) && <GroupsPanel go={go} />}
       </div>
     );
   }

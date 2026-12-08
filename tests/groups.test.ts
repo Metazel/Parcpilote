@@ -50,7 +50,7 @@ describe('« where we are » by message', () => {
   });
 
   it('writes messages people can read, the link last', () => {
-    expect(statusText(status(), 'https://x/#groupe=1')).toBe('« les ados » : nous sommes à Big Thunder Mountain (15:00). Ensuite : Phantom Manor vers 15:40.\nPour nous voir sur la carte de ParcPilote : https://x/#groupe=1');
+    expect(statusText(status(), 'https://x/#groupe=1')).toBe('« les ados » : nous sommes à Big Thunder Mountain (15:00). Ensuite : Phantom Manor vers 15:40.\nPour nous voir sur la carte de ParcPilote : https://x/#groupe=1\nPas encore ParcPilote ? Le lien l’ouvre dans le navigateur, sans compte ni installation.');
     const m: MeetingProposal = { dest: 'dlp', from: 'les parents', place: status().place, at: at(16), minutes: 30 };
     expect(meetingText(m, 'L')).toContain('« les parents » propose un rendez-vous à 16:00 : Big Thunder Mountain (30 min ensemble)');
   });
@@ -85,10 +85,10 @@ describe('AppStore with other groups', () => {
     const { s, storage } = await demo(clock);
     s.setWish('dlp-buzz', 'must');
     const plan = s.getState().plan;
-    s.receiveStatus(status());
-    s.receiveStatus(status({ at: at(14, 30), place: { id: null, label: 'Ailleurs', lat: 48.873, lon: 2.776 } })); // older, opened late
-    s.receiveStatus(status({ name: 'les filles', at: at(15) }));
-    s.receiveStatus(status({ dest: 'asterix', name: 'perdus' }));
+    await s.receiveStatus(status());
+    await s.receiveStatus(status({ at: at(14, 30), place: { id: null, label: 'Ailleurs', lat: 48.873, lon: 2.776 } })); // older, opened late
+    await s.receiveStatus(status({ name: 'les filles', at: at(15) }));
+    await s.receiveStatus(status({ dest: 'asterix', name: 'perdus' }));
     expect(s.getState().persisted.day.groups.map((g) => [g.name, g.place.label])).toEqual([
       ['les filles', 'Big Thunder Mountain'],
       ['les ados', 'Big Thunder Mountain'],
@@ -97,7 +97,43 @@ describe('AppStore with other groups', () => {
     expect(loadState(storage, clock.t).day.groups).toHaveLength(2);
     s.forgetGroup('les ados');
     expect(s.getState().persisted.day.groups.map((g) => g.name)).toEqual(['les filles']);
-    expect(s.getState().alerts.some((a) => a.text.includes('autre parc'))).toBe(true);
+    // A group in another park: nothing changes until the visitor agrees to switch.
+    expect(s.getState().pendingPark).toMatchObject({ dest: 'asterix', status: { name: 'perdus' } });
+    expect(s.getState().resort.def.id).toBe('dlp');
+  });
+
+  it('a phone that opens a message first switches to the park of the message and keeps the news', async () => {
+    const clock = { t: at(15, 5) };
+    const s = new AppStore({ storage: new MemoryStorage(), fetchFn: null, realNow: () => clock.t });
+    stores.push(s);
+    await s.refresh();
+    const futuro = { lat: 46.668, lon: 0.3676 };
+    const link = encodeStatus(status({ dest: 'futuroscope', place: { id: null, label: 'La Gyrotour', lat: 46.6695, lon: 0.3681 }, next: null }));
+    // Checked against the park of the message, not the park on screen.
+    expect(parseStatus(link, clock.t, PARK)).toBeNull();
+    const msg = parseStatus(link, clock.t, (d) => (d === 'futuroscope' ? futuro : PARK));
+    expect(msg?.place.label).toBe('La Gyrotour');
+    await s.receiveStatus(msg);
+    expect(s.getState().resort.def.id).toBe('futuroscope');
+    expect(s.getState().persisted.day.groups.map((g) => g.name)).toEqual(['les ados']);
+    expect(s.getState().pendingPark).toBeNull();
+    expect(s.getState().persisted.settings.groupName).toBe('');
+    await s.receiveStatus(null);
+    expect(s.getState().alerts.some((a) => a.text.startsWith('Message de groupe illisible'))).toBe(true);
+  });
+
+  it('a visitor already set up chooses to follow the other group to its park', async () => {
+    const clock = { t: at(15, 5) };
+    const { s } = await demo(clock);
+    s.setWish('dlp-buzz', 'must');
+    const meeting = { dest: 'asterix' as const, from: 'les ados', place: { id: null, label: 'Entrée', lat: 49.135, lon: 2.571 }, at: at(16), minutes: 15 };
+    await s.offerMeeting(meeting);
+    expect(s.getState().pendingMeeting).toBeNull();
+    expect(s.getState().pendingPark?.meeting).toEqual(meeting);
+    await s.acceptPark();
+    expect(s.getState().resort.def.id).toBe('asterix');
+    expect(s.getState().pendingMeeting).toEqual(meeting);
+    expect(s.getState().persisted.saved.dlp?.wishes).toEqual([['dlp-buzz', 'must']]);
   });
 
   it('sends where we are only with a name, and the next step with it', async () => {
@@ -122,7 +158,7 @@ describe('AppStore with other groups', () => {
     s.setWish('dlp-buzz', 'must');
     s.setWish('dlp-peter-pan', 'must');
     expect(s.setMeeting({ place: status().place, at: at(15, 2), minutes: 15, with: 'les ados' })).toBe(false); // too soon
-    s.offerMeeting({ dest: 'dlp', from: 'les ados', place: status().place, at: at(16), minutes: 15 });
+    await s.offerMeeting({ dest: 'dlp', from: 'les ados', place: status().place, at: at(16), minutes: 15 });
     expect(s.getState().persisted.day.meeting).toBeNull();
     s.answerMeeting(true);
     const step = s.getState().plan!.steps.find((x) => x.targetId === MEET_ID)!;
@@ -169,7 +205,7 @@ describe('AppStore with other groups', () => {
     const clock = { t: at(15) };
     const { s, storage } = await demo(clock);
     s.setGroupName('les parents');
-    s.receiveStatus(status());
+    await s.receiveStatus(status());
     s.forgetAll();
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
