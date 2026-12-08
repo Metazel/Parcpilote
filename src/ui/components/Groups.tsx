@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { GROUP_NAME_MAX, cleanGroupName, meetingLink, statusLink, type GroupStatus, type MeetingProposal } from '../../data/groups';
+import { destination } from '../../data/destinations';
 import type { SharedList } from '../../data/share';
 import { MINUTE, formatHM, parkWallTime } from '../../domain/time';
 import type { MergeItem } from '../../state/store';
@@ -20,12 +21,15 @@ const STALE_MIN = 30;
 
 export function statusText(s: GroupStatus, link: string): string {
   const next = s.next ? ` Ensuite : ${s.next.label} vers ${formatHM(s.next.at)}.` : '';
-  return `« ${s.name} » : nous sommes à ${s.place.label} (${formatHM(s.at)}).${next}\nPour nous voir sur la carte de ParcPilote : ${link}`;
+  return `« ${s.name} » : nous sommes à ${s.place.label} (${formatHM(s.at)}).${next}\nPour nous voir sur la carte de ParcPilote : ${link}\n${NEWCOMER_LINE}`;
 }
 
 export function meetingText(m: MeetingProposal, link: string): string {
-  return `« ${m.from} » propose un rendez-vous à ${formatHM(m.at)} : ${m.place.label} (${m.minutes} min ensemble).\nPour l’ajouter à votre plan ParcPilote : ${link}`;
+  return `« ${m.from} » propose un rendez-vous à ${formatHM(m.at)} : ${m.place.label} (${m.minutes} min ensemble).\nPour l’ajouter à votre plan ParcPilote : ${link}\n${NEWCOMER_LINE}`;
 }
+
+/** For a recipient who does not have the app yet. */
+export const NEWCOMER_LINE = 'Pas encore ParcPilote ? Le lien l’ouvre dans le navigateur, sans compte ni installation.';
 
 /** "14:30" → minutes after midnight, or null. */
 function clock(v: string): number | null {
@@ -210,10 +214,124 @@ function MeetingForm({ preset, onDone }: { preset: { key?: string; with?: string
   );
 }
 
+/** The other groups' latest news. Without `go` (before the group is described), text only. */
+function GroupNews({ go, onMeet }: { go?: (tab: Tab) => void; onMeet?: (preset: { key?: string; with?: string; at?: number }) => void }) {
+  const store = useStore();
+  const { persisted, now } = useAppState();
+  const { groups } = persisted.day;
+  return (
+    <ul class="groups-list" aria-label="Nouvelles des autres groupes">
+      {groups.map((g) => {
+        const stale = now - g.at > STALE_MIN * MINUTE;
+        return (
+          <li key={g.name}>
+            <p>
+              <strong>« {g.name} »</strong> : {g.place.label}, <span class={stale ? 'stale' : 'muted'}>{ago(g.at, now)}</span>
+              {g.next && (
+                <>
+                  <br />
+                  <span class="muted">
+                    Ensuite : {g.next.label} vers {formatHM(g.next.at)}
+                  </span>
+                </>
+              )}
+            </p>
+            {go && onMeet && (
+              <div class="row">
+                <button
+                  class="btn btn-small"
+                  type="button"
+                  aria-label={`Voir sur la carte : « ${g.name} »`}
+                  onClick={() => {
+                    store.setMapFocus(`grp:${g.name}`);
+                    go('map');
+                  }}
+                >
+                  Voir sur la carte
+                </button>
+                <button
+                  class="btn btn-quiet btn-small"
+                  type="button"
+                  aria-label={`Rendez-vous avec « ${g.name} »`}
+                  onClick={() => onMeet({ key: `grp:${g.name}`, with: g.name, ...(g.next ? { at: Math.max(g.next.at, now + 20 * MINUTE) } : {}) })}
+                >
+                  Rendez-vous
+                </button>
+                <button class="btn btn-quiet btn-small" type="button" aria-label={`Retirer « ${g.name} »`} onClick={() => store.forgetGroup(g.name)}>
+                  Retirer
+                </button>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Before the group is described (a phone that opened a message first): the news stays in view,
+ * with what to do next. Everything else (map, meeting, reply) comes once the group is described.
+ */
+export function NewcomerNews() {
+  const { persisted, pendingMeeting } = useAppState();
+  const { groups, meeting } = persisted.day;
+  if (groups.length === 0 && !meeting && !pendingMeeting) return null;
+  return (
+    <section class="panel groups" aria-labelledby="newcomer-news-title">
+      <h2 id="newcomer-news-title">Message de l’autre groupe</h2>
+      {groups.length > 0 && <GroupNews />}
+      {meeting && (
+        <p>
+          <strong>Rendez-vous{meeting.with ? ` avec « ${meeting.with} »` : ''}</strong> à <strong class="num">{formatHM(meeting.at)}</strong> : {meeting.place.label}. Il sera dans votre plan.
+        </p>
+      )}
+      {!persisted.settings.groupName ? (
+        <div class="group-form">
+          <p class="hint">Donnez un nom à votre groupe : c’est lui que verra l’autre groupe quand vous lui répondrez.</p>
+          <OurName onDone={() => undefined} />
+        </div>
+      ) : (
+        <p class="hint">Vous êtes « {persisted.settings.groupName} ».</p>
+      )}
+      <p class="hint">Décrivez ensuite votre groupe ci-dessous. Dans « Maintenant », vous retrouverez ces nouvelles sur la carte, et pourrez répondre ou fixer un rendez-vous.</p>
+    </section>
+  );
+}
+
+/** A message from a group in another park: switch park only if the visitor agrees. */
+export function ParkSwitchOffer() {
+  const store = useStore();
+  const { pendingPark, resort } = useAppState();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (pendingPark) ref.current?.focus();
+  }, [pendingPark]);
+  if (!pendingPark) return null;
+  const from = pendingPark.status?.name ?? pendingPark.meeting?.from ?? '';
+  const park = destination(pendingPark.dest).name;
+  return (
+    <section class="panel share-offer" ref={ref} tabIndex={-1} aria-labelledby="park-offer-title">
+      <h2 id="park-offer-title">Message d’un autre parc</h2>
+      <p>
+        « {from} » vous écrit depuis {park}. Vous êtes sur {resort.def.name} : pour voir {pendingPark.meeting ? 'son rendez-vous' : 'où ce groupe se trouve'}, passez sur {park}. Votre liste de {resort.def.name} est gardée pour plus tard.
+      </p>
+      <div class="row">
+        <button class="btn btn-primary" type="button" onClick={() => void store.acceptPark()}>
+          Passer sur {park}
+        </button>
+        <button class="btn btn-quiet" type="button" onClick={() => store.dismissPark()}>
+          Ignorer
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** Now screen: the other groups' news, our message, the meeting, finishing together. */
 export function GroupsPanel({ go }: { go: (tab: Tab) => void }) {
   const store = useStore();
-  const { persisted, now } = useAppState();
+  const { persisted } = useAppState();
   const { groups, meeting } = persisted.day;
   const [mode, setMode] = useState<'none' | 'status' | 'meet'>('none');
   const [preset, setPreset] = useState<{ key?: string; with?: string; at?: number } | null>(null);
@@ -226,53 +344,19 @@ export function GroupsPanel({ go }: { go: (tab: Tab) => void }) {
         <p class="hint">Vous vous êtes séparés ? Dites aux autres où vous êtes, fixez un rendez-vous, ou finissez la visite ensemble. Pour une position en direct, utilisez le partage de position de votre messagerie.</p>
       )}
       {groups.length > 0 && (
-        <ul class="groups-list" aria-label="Nouvelles des autres groupes">
-          {groups.map((g) => {
-            const stale = now - g.at > STALE_MIN * MINUTE;
-            return (
-              <li key={g.name}>
-                <p>
-                  <strong>« {g.name} »</strong> : {g.place.label}, <span class={stale ? 'stale' : 'muted'}>{ago(g.at, now)}</span>
-                  {g.next && (
-                    <>
-                      <br />
-                      <span class="muted">
-                        Ensuite : {g.next.label} vers {formatHM(g.next.at)}
-                      </span>
-                    </>
-                  )}
-                </p>
-                <div class="row">
-                  <button
-                    class="btn btn-small"
-                    type="button"
-                    aria-label={`Voir sur la carte : « ${g.name} »`}
-                    onClick={() => {
-                      store.setMapFocus(`grp:${g.name}`);
-                      go('map');
-                    }}
-                  >
-                    Voir sur la carte
-                  </button>
-                  <button
-                    class="btn btn-quiet btn-small"
-                    type="button"
-                    aria-label={`Rendez-vous avec « ${g.name} »`}
-                    onClick={() => {
-                      setPreset({ key: `grp:${g.name}`, with: g.name, ...(g.next ? { at: Math.max(g.next.at, now + 20 * MINUTE) } : {}) });
-                      setMode('meet');
-                    }}
-                  >
-                    Rendez-vous
-                  </button>
-                  <button class="btn btn-quiet btn-small" type="button" aria-label={`Retirer « ${g.name} »`} onClick={() => store.forgetGroup(g.name)}>
-                    Retirer
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <GroupNews
+          go={go}
+          onMeet={(p) => {
+            setPreset(p);
+            setMode('meet');
+          }}
+        />
+      )}
+      {groups.length > 0 && !persisted.settings.groupName && mode === 'none' && (
+        <div class="group-form">
+          <p class="hint">Pour leur répondre et fixer un rendez-vous, donnez d’abord un nom à votre groupe.</p>
+          <OurName onDone={() => setMode('status')} />
+        </div>
       )}
       {meeting && (
         <div class="meeting">
@@ -335,7 +419,7 @@ export function GroupsPanel({ go }: { go: (tab: Tab) => void }) {
 /** A meeting proposed by another group: nothing changes until accepted. */
 export function MeetingOffer() {
   const store = useStore();
-  const { pendingMeeting } = useAppState();
+  const { pendingMeeting, persisted } = useAppState();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (pendingMeeting) ref.current?.focus();
@@ -348,6 +432,7 @@ export function MeetingOffer() {
       <p>
         « {m.from} » propose de se retrouver à <strong class="num">{formatHM(m.at)}</strong> : {m.place.label} ({m.minutes} min ensemble).
       </p>
+      {!persisted.settings.groupName && <p class="hint">Pour lui confirmer le rendez-vous ensuite, votre groupe aura besoin d’un nom (« Groupes séparés », dans « Maintenant »).</p>}
       <div class="row">
         <button class="btn btn-primary" type="button" onClick={() => store.answerMeeting(true)}>
           Ajouter à notre plan

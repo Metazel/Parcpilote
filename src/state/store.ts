@@ -113,6 +113,8 @@ export interface AppState {
   readonly pendingShare: SharedList | null;
   /** Meeting proposed by another group, waiting for an answer. */
   readonly pendingMeeting: MeetingProposal | null;
+  /** A message from a group in another park: nothing changes until the visitor switches park. */
+  readonly pendingPark: { readonly dest: DestinationId; readonly status: GroupStatus | null; readonly meeting: MeetingProposal | null } | null;
   /** Exploits just won, celebrated for a few seconds. */
   readonly celebration: { readonly key: string; readonly titles: readonly string[] } | null;
 }
@@ -278,6 +280,7 @@ export class AppStore {
       mapFocus: null,
       pendingShare: null,
       pendingMeeting: null,
+      pendingPark: null,
       celebration: null,
     };
     this.visitorFacts = loadVisitorFacts(deps.storage);
@@ -1263,13 +1266,50 @@ export class AppStore {
     };
   }
 
+  /**
+   * True on a phone that has not described its group nor chosen anything yet: the park shown is
+   * only the default one, so a message from another park may switch it without asking.
+   */
+  private isNewcomer(): boolean {
+    const { persisted } = this.state;
+    return persisted.profile === null && persisted.wishes.length === 0 && Object.keys(persisted.saved).length === 0;
+  }
+
+  /** A message from another park: switch right away on a new phone, otherwise ask first. */
+  private async reachPark(dest: DestinationId, status: GroupStatus | null, meeting: MeetingProposal | null): Promise<boolean> {
+    if (dest === this.def.id) return true;
+    if (!this.isNewcomer()) {
+      this.set({ pendingPark: { dest, status, meeting } });
+      return false;
+    }
+    await this.setDestination(dest);
+    return true;
+  }
+
+  /** The visitor agrees to follow the other group to its park. */
+  async acceptPark(): Promise<void> {
+    const p = this.state.pendingPark;
+    if (!p) return;
+    this.set({ pendingPark: null });
+    await this.setDestination(p.dest);
+    if (p.status) this.keepStatus(p.status);
+    if (p.meeting) this.set({ pendingMeeting: p.meeting });
+  }
+
+  dismissPark(): void {
+    this.set({ pendingPark: null });
+  }
+
   /** A message from another group: kept (latest per group), never changes our plan. */
-  receiveStatus(s: GroupStatus | null): void {
-    if (!s) return;
-    if (s.dest !== this.def.id) {
-      this.pushAlert(`group-other:${s.name}`, 'warn', `Message de « ${s.name} » pour un autre parc : ignoré.`);
+  async receiveStatus(s: GroupStatus | null): Promise<void> {
+    if (!s) {
+      this.pushAlert(`group-bad:${this.state.now}`, 'warn', 'Message de groupe illisible, trop ancien ou hors du parc : rien n’a été changé.');
       return;
     }
+    if (await this.reachPark(s.dest, s, null)) this.keepStatus(s);
+  }
+
+  private keepStatus(s: GroupStatus): void {
     const others = this.state.persisted.day.groups.filter((g) => g.name !== s.name);
     const prev = this.state.persisted.day.groups.find((g) => g.name === s.name);
     if (prev && prev.at > s.at) return; // an older message opened late
@@ -1281,13 +1321,12 @@ export class AppStore {
     this.patchDay({ groups: this.state.persisted.day.groups.filter((g) => g.name !== name) });
   }
 
-  offerMeeting(m: MeetingProposal | null): void {
-    if (!m) return;
-    if (m.dest !== this.def.id) {
-      this.pushAlert(`meet-other:${m.from}`, 'warn', `Rendez-vous de « ${m.from} » pour un autre parc : ignoré.`);
+  async offerMeeting(m: MeetingProposal | null): Promise<void> {
+    if (!m) {
+      this.pushAlert(`meet-bad:${this.state.now}`, 'warn', 'Rendez-vous illisible, déjà passé ou hors du parc : rien n’a été changé.');
       return;
     }
-    this.set({ pendingMeeting: m });
+    if (await this.reachPark(m.dest, null, m)) this.set({ pendingMeeting: m });
   }
 
   answerMeeting(accept: boolean): void {

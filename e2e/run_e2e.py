@@ -933,6 +933,32 @@ def run_groups(browser: Browser) -> None:
     merge()
     ctx.close()
 
+    @scenario("Message reçu sur un téléphone neuf, depuis un autre parc : parc choisi, nouvelles visibles, nom du groupe (RGAA)")
+    def newcomer():
+        ctx2, fresh, errors2 = new_page(browser, live_mock=True, bypass_csp=True)
+        fresh.goto(URL + f"#groupe=1~asterix~les%20ados~{minute(9, 50)}~Tonnerre%20de%20Zeus~49.1345,2.5722~~~")
+        expect(fresh.get_by_role("heading", name="Votre groupe")).to_be_visible()
+        news = fresh.get_by_role("region", name="Message de l’autre groupe")
+        expect(news).to_contain_text("« les ados » : Tonnerre de Zeus, il y a 10 min")
+        expect(fresh.get_by_label("Où allez-vous ?")).to_have_value("asterix")
+        assert "#groupe" not in fresh.url, fresh.url
+        news.get_by_label("Nom de notre groupe").fill("les parents")
+        news.get_by_role("button", name="Enregistrer le nom").click()
+        expect(news).to_contain_text("Vous êtes « les parents »")
+        check_axe(fresh, "message reçu sur un téléphone neuf")
+        fresh.get_by_label("Nombre de personnes").fill("2")
+        fresh.get_by_role("button", name="Commencer la visite").click()
+        expect(fresh.get_by_role("heading", name="Ma liste")).to_be_visible()
+        tab(fresh, "Maintenant")
+        panel = fresh.get_by_role("region", name="Groupes séparés")
+        expect(panel.get_by_role("list", name="Nouvelles des autres groupes")).to_contain_text("« les ados » : Tonnerre de Zeus")
+        panel.get_by_role("button", name="Dire où on est").click()
+        expect(panel).to_contain_text("Vous êtes « les parents »")
+        assert not [e for e in errors2 if "pageerror" in e], errors2
+        ctx2.close()
+
+    newcomer()
+
 
 def run_facts(browser: Browser) -> None:
     """0.18.0 : type, tailles et âge des attractions dans Ma liste, précisés par la famille."""
@@ -1746,7 +1772,10 @@ def main() -> int:
         with sync_playwright() as p:
             # --disable-dev-shm-usage: CI containers often have a tiny /dev/shm.
             browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
-            for suite in (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_free_time, run_groups, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single):
+            suites = (run, run_security, run_live, run_parks, run_visit, run_share, run_facts, run_free_time, run_groups, run_pause_escape, run_games, run_map, run_a11y, run_easy, run_meals, run_rgaa, run_single)
+            # E2E_ONLY=run_groups,run_map : a quicker local run of some suites (the CI runs them all).
+            only = {x for x in os.environ.get("E2E_ONLY", "").split(",") if x}
+            for suite in (x for x in suites if not only or x.__name__ in only):
                 flaky += run_suite(suite, browser)
             browser.close()
     finally:

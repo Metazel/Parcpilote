@@ -15,10 +15,11 @@ export function useShareLink(): void {
       // The message must not stay in the address (history, screenshots, a second reading).
       history.replaceState(null, '', window.location.pathname + window.location.search);
       const st = store.getState();
-      const park = st.resort.def.center ?? st.resort.parks[0]?.entrance ?? null;
+      // Each message is checked against its own park: it may come from a park not yet on screen.
+      const park = (d: string) => (d === st.resort.def.id ? (st.resort.def.center ?? st.resort.parks[0]?.entrance ?? null) : destination(d).center);
       if (hash.startsWith(SHARE_PREFIX)) store.offerShare(parseShare(hash));
-      else if (hash.startsWith(GROUP_PREFIX)) store.receiveStatus(parseStatus(hash, st.now, park));
-      else store.offerMeeting(parseMeeting(hash, st.now, park));
+      else if (hash.startsWith(GROUP_PREFIX)) void store.receiveStatus(parseStatus(hash, st.now, park));
+      else void store.offerMeeting(parseMeeting(hash, st.now, park));
     };
     read();
     window.addEventListener('hashchange', read);
