@@ -61,6 +61,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 ### Succès
 
 - 09:30 · Séances qui se chevauchent : l’appli dit lesquelles et propose de garder l’autre (Mousquetaire de Richelieu (15:30) ; Le Signe du Triomphe (11:30)).
+- 14:00 · Chaleur annoncée par la météo du parc (34 °C ressentis), avec le point d’eau le plus proche.
 
 ### Échecs (bugs)
 
@@ -73,5 +74,4 @@ _Aucun._
 ### Angles morts
 
 - 14:00 · S’asseoir : aucun banc ni abri dans la copie OpenStreetMap actuelle du parc (ajoutés à la prochaine copie mensuelle).
-- 14:00 · Chaleur : pas de météo dans l’appli (prévue : prochaine version).
 - 18:33 · Boutique : aucune dans la copie OpenStreetMap actuelle du parc (ajoutées à la prochaine copie mensuelle).

@@ -206,7 +206,8 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
           </li>
           <li>
             Pour les attentes, le téléphone interroge ThemeParks.wiki. Les plans des parcs viennent du site ParcPilote lui-même (copie mensuelle d’OpenStreetMap), et d’OpenStreetMap
-            seulement en secours. Ces services voient l’adresse internet du téléphone comme pour toute page web ; aucune autre donnée ne leur est transmise.
+            seulement en secours. La météo du parc vient d’Open-Meteo, interrogé avec les coordonnées du parc seulement (jamais la position du téléphone). Ces services voient
+            l’adresse internet du téléphone comme pour toute page web ; aucune autre donnée ne leur est transmise.
           </li>
         </ul>
         <ForgetAll />
@@ -220,6 +221,9 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
           </li>
           <li>
             Plans, allées et services : © les contributeurs <ExternalLink href="https://www.openstreetmap.org/copyright">OpenStreetMap</ExternalLink> (licence ODbL).
+          </li>
+          <li>
+            Météo : <ExternalLink href="https://open-meteo.com/">Open-Meteo.com</ExternalLink> (licence CC BY 4.0), prévisions indicatives.
           </li>
           <li>
             Carte affichée avec <ExternalLink href="https://leafletjs.com/">Leaflet</ExternalLink>.

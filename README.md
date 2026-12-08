@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.22.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.23.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -20,6 +20,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
 | Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
+| Il va pleuvoir, il fait chaud | Maintenant → **« Météo du parc »** : « Pluie dans 30 min (vers 15:30), pendant environ 45 min », « Il pleut : fin prévue dans 10 min », ou la chaleur ressentie ; pendant une averse, les attractions couvertes les plus proches (« On y va »), par forte chaleur le point d'eau le plus proche. Alerte une heure avant la pluie. Données Open-Meteo (pluie au quart d'heure, modèle AROME de Météo-France sur la France). |
 | Toilettes, eau, faim, s'asseoir, souvenirs | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche (toilettes, eau, restauration, bancs et abris, boutiques), et l'itinéraire tracé sur la carte. Avant l'heure de départ, la boutique la plus proche est proposée. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
@@ -105,7 +106,7 @@ e2e/        recette navigateur (Playwright)
 ## Sécurité et vie privée
 
 - Deux dépendances d'exécution (Preact, Leaflet), versions figées. `npm audit` : 0 vulnérabilité.
-- CSP stricte dans la PWA : `script-src 'self'`, `connect-src` limité à `api.themeparks.wiki` et `overpass-api.de`, images limitées à `tile.openstreetmap.org`, pas de `unsafe-inline`.
+- CSP stricte dans la PWA : `script-src 'self'`, `connect-src` limité à `api.themeparks.wiki`, `overpass-api.de` et `api.open-meteo.com` (météo, accord du propriétaire le 08/12), images limitées à `tile.openstreetmap.org`, pas de `unsafe-inline`.
 - Aucun HTML injecté : rendu Preact échappé ; `innerHTML` et `dangerouslySetInnerHTML` interdits par le lint.
 - Toutes les données externes (API) et stockées (localStorage) sont validées champ par champ ; identifiants restreints à un jeu de caractères sûr, tailles bornées.
 - Texte de programme collé : 5 000 caractères au plus, caractères de contrôle et de direction retirés, libellés réduits à du texte simple (80 caractères), heures et attentes bornées, chaque valeur revérifiée par le store avant enregistrement.
@@ -114,6 +115,7 @@ e2e/        recette navigateur (Playwright)
 - Lien de liste partagée : tout est après « # » (jamais envoyé au site), seuls le parc et des identifiants d'attraction y figurent ; le téléphone qui le reçoit le valide entièrement (parc connu, identifiants sûrs, 150 au plus, priorités et répétitions bornées), le retire aussitôt de l'adresse et ne change rien sans l'accord du visiteur.
 - Messages entre groupes (`#groupe=`, `#rdv=`) : rien d'automatique, chaque message est envoyé par une personne via les applications du téléphone. Le téléphone qui le reçoit le valide entièrement (parc connu, nom limité à des lettres et chiffres, 24 caractères, lieu de 60 caractères sans balisage, position à moins de 5 km du parc, message de moins de 12 h, identifiants sûrs), le retire aussitôt de l'adresse ; un rendez-vous n'entre dans le plan qu'après accord. Position GPS seulement sur choix explicite, arrondie à 10 m.
 - Notifications : permission demandée seulement quand le visiteur active les rappels.
+- Météo (Open-Meteo, gratuit pour un usage non commercial, sans clé, CC BY 4.0) : seules les coordonnées du parc, arrondies au kilomètre, sont envoyées, jamais la position du téléphone ; une requête toutes les 15 min au plus, seulement le jour de la visite, parc ouvert ; réponse validée valeur par valeur (heures, quantités de pluie et températures bornées). Source citée à côté de chaque affichage. Si ParcPilote devenait commercial, l'offre payante d'Open-Meteo serait nécessaire.
 - Fiches d'attraction : précisions de la famille et tailles du flux gardées sur le téléphone (clés `parcpilote:fiches` et `parcpilote:fiches-flux`), validées à la relecture (types connus, tailles de 60 à 210 cm, âge de 0 à 18 ans, 400 attractions par parc au plus), effacées par « Effacer toutes mes données ». Requêtes du flux limitées à 3 à la fois et arrêtées après 10 échecs.
 - Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
 - Workflow « Données OpenStreetMap » (du 3 au 6 du mois vers 4 h, heure creuse d'Overpass ; chaque nuit ne retélécharge que les parcs dont la copie a plus de 20 jours, en repartant de la branche du mois si elle existe) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
@@ -127,9 +129,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 271 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 277 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 73 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 74 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

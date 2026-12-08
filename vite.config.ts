@@ -15,7 +15,8 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self' data: https://tile.openstreetmap.org",
-  "connect-src 'self' https://api.themeparks.wiki https://overpass-api.de",
+  // Open-Meteo: park weather (coordinates of the park only), accepted by the owner on 08/12/2026.
+  "connect-src 'self' https://api.themeparks.wiki https://overpass-api.de https://api.open-meteo.com",
   "manifest-src 'self'",
   "worker-src 'self'",
   "object-src 'none'",

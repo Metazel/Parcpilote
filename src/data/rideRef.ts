@@ -99,3 +99,14 @@ export function refLayer(dest: DestinationId, catalog: ReadonlyMap<string, Place
 export function refNames(dest: DestinationId): string[] {
   return (REF[dest] ?? []).flatMap(([, ...names]) => names);
 }
+
+/**
+ * Scenic rides that run mostly outdoors (a boat among miniatures, a jeep tour): not a shelter
+ * from the rain, whatever their type.
+ */
+const OUTDOOR_SCENIC = new Set(['Le Pays des Contes de Fées', 'Cars Road Trip', 'Rivière Canadienne'].map(normalizeName));
+
+/** Covered rides worth suggesting in a shower: dark rides and films, outdoor scenic rides aside. */
+export function isCovered(place: Place, type: RideType | null | undefined): boolean {
+  return (type === 'dark' || type === 'film') && !OUTDOOR_SCENIC.has(normalizeName(place.name));
+}

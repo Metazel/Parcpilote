@@ -1,8 +1,8 @@
 import { parseProgramme } from '../src/data/programme';
-import { MINUTE } from '../src/domain/time';
+import { MINUTE, parkWallTime } from '../src/domain/time';
 import { DEFAULT_PROFILE } from '../src/state/storage';
 import type { Ctx, Scenario } from './engine';
-import { SyntheticDlp, osmOnlyFetch } from './feed';
+import { SyntheticDlp, osmOnlyFetch, withSky } from './feed';
 
 /** Saturday 17 July 2027: busy summer day (Paris, UTC+2). */
 export const SIM_DAY = Date.UTC(2027, 6, 17, 10, 0);
@@ -36,7 +36,7 @@ function familySplit(): Scenario {
     environment: [
       'Affluence forte : attentes de pointe ×1,4 (samedi d’été).',
       'Panne de Pirates of the Caribbean de 14:00 à 15:15.',
-      'Averse de 20 min vers 15:00 et chaleur l’après-midi (l’appli ne connaît pas la météo).',
+      'Averse de 20 min à 15:00, servie par une météo synthétique au format Open-Meteo.',
       'Attente réelle = attente affichée ±20 %.',
     ],
     day: SIM_DAY,
@@ -44,7 +44,7 @@ function familySplit(): Scenario {
     leaveBy: '19:00',
     dest: 'dlp',
     feed,
-    fetch: (clock) => feed.fetchFn(clock),
+    fetch: (clock) => withSky(feed.fetchFn(clock), clock, { rain: [[parkWallTime(SIM_DAY, 15 * 60), parkWallTime(SIM_DAY, 15 * 60 + 20)]] }, feed.requests),
     profile: {
       size: 6,
       smallestHeightCm: 95,
@@ -99,8 +99,13 @@ function familySplit(): Scenario {
       {
         at: '15:00',
         label: 'Averse de 20 minutes.',
-        run: async ({ sim }) => {
-          sim.find('angle-mort', 'Météo : l’appli ne propose pas d’attractions couvertes ni d’abri pendant une averse.');
+        run: async ({ sim, store }) => {
+          const told = store.getState().alerts.find((a) => a.text.startsWith('Pluie dans'));
+          if (told) sim.find('succes', `Averse annoncée à l’avance : « ${told.text} »`);
+          else sim.find('friction', 'Averse non annoncée par l’appli.');
+          const covered = store.coveredNearby(3);
+          if (covered.length > 0) sim.find('succes', `Pendant l’averse, l’appli propose ${covered.length} attraction${covered.length > 1 ? 's' : ''} couverte${covered.length > 1 ? 's' : ''} (${covered.map((c) => c.ride.name).join(', ')}).`);
+          else sim.find('angle-mort', 'Pendant l’averse : aucune attraction couverte connue à proposer (type de l’attraction non renseigné).');
           await sim.advance(sim.clock.t + 20 * MINUTE);
         },
       },
@@ -208,7 +213,7 @@ function seniors(): Scenario {
     arrive: '09:30',
     leaveBy: '19:00',
     dest: 'puydufou',
-    fetch: () => osmOnlyFetch(SIM_DAY),
+    fetch: (clock) => withSky(osmOnlyFetch(SIM_DAY), clock, { rain: [], hot: [parkWallTime(SIM_DAY, 14 * 60), parkWallTime(SIM_DAY, 18 * 60), 34] }),
     profile: {
       size: 4,
       smallestHeightCm: null,
@@ -288,7 +293,9 @@ function seniors(): Scenario {
           const seat = store.nearest('rest', 1)[0];
           if (seat) sim.find('succes', `« Un besoin ? » → S’asseoir : ${seat.poi.name || 'banc ou abri'} à ${Math.round(seat.min)} min.`);
           else sim.find('angle-mort', 'S’asseoir : aucun banc ni abri dans la copie OpenStreetMap actuelle du parc (ajoutés à la prochaine copie mensuelle).');
-          sim.find('angle-mort', 'Chaleur : pas de météo dans l’appli (prévue : prochaine version).');
+          const news = store.getState().weather;
+          if (news?.maxFeelsC !== null && news?.maxFeelsC !== undefined && news.maxFeelsC >= 30) sim.find('succes', `Chaleur annoncée par la météo du parc (${Math.round(news.maxFeelsC)} °C ressentis), avec le point d’eau le plus proche.`);
+          else sim.find('friction', 'Chaleur non signalée par l’appli.');
         },
       },
       {
