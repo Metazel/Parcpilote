@@ -10,7 +10,7 @@ import { DEFAULT_HOURS } from './themeparks';
  */
 
 /** Typical peak standby (minutes) used by the simulation only. */
-const PEAK_WAIT: Readonly<Record<string, number>> = {
+export const PEAK_WAIT: Readonly<Record<string, number>> = {
   'dlp-big-thunder': 60,
   'dlp-phantom-manor': 30,
   'dlp-riverboat': 15,
@@ -50,7 +50,7 @@ const PEAK_WAIT: Readonly<Record<string, number>> = {
 };
 
 /** Show sessions as park-local "HH:MM". */
-const SHOW_TIMES: Readonly<Record<string, readonly string[]>> = {
+export const SHOW_TIMES: Readonly<Record<string, readonly string[]>> = {
   'dlp-show-castle-night': ['21:35'],
   'dlp-show-parade': ['17:30'],
   'daw-show-mickey-magician': ['11:30', '13:30', '15:30', '17:15'],

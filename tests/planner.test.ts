@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXIT_MARGIN_MIN, PA_RESIDUAL_WAIT_MIN, computePlan, evaluateOrder } from '../src/domain/planner';
+import { EXIT_MARGIN_MIN, HELD_SHOW_GRACE_MIN, PA_RESIDUAL_WAIT_MIN, computePlan, evaluateOrder } from '../src/domain/planner';
 import type { Plan, PlanStep, Priority } from '../src/domain/types';
 import { MINUTE, at, catalog, input, profile, snapshot } from './helpers';
 
@@ -192,5 +192,30 @@ describe('planner — behaviour', () => {
     expect(plan.droppedAnchors).toEqual([]);
     expect(plan.steps.length).toBeGreaterThan(15);
     assertConsistentTimeline(plan, at(10));
+  });
+});
+
+describe('a show the group is already at', () => {
+  it('stays in the plan past its arrival deadline, while waiting or watching', () => {
+    const show = [...catalog.values()].find((p) => p.kind === 'show' && p.id === 'dlp-show-parade')!;
+    const start = at(17, 30);
+    const base = input({ now: at(17, 20), shows: [{ showId: show.id, start }], snapshot: snapshot({}, at(17, 20), { [show.id]: [start] }) });
+    // Not there: 10 minutes before a parade is too late to get a place.
+    expect(computePlan(base).droppedAnchors.map((d) => d.id)).toEqual([show.id]);
+    // There (the group left for it): kept, whether before or during the show.
+    const there = { ...base, position: { lat: show.lat, lon: show.lon, park: show.park, key: show.id }, positionKey: show.id, atShowId: show.id };
+    const waiting = computePlan(there);
+    expect(waiting.droppedAnchors).toEqual([]);
+    expect(waiting.steps[0]).toMatchObject({ targetId: show.id, startAt: start, walkMin: 0 });
+    // Still on the way (position not updated): kept too, straight there, nothing planned before.
+    const onTheWay = computePlan({ ...base, atShowId: show.id, wishes: new Map([['dlp-casey-jr', 'must' as const]]) });
+    expect(onTheWay.droppedAnchors).toEqual([]);
+    expect(onTheWay.steps[0]?.targetId).toBe(show.id);
+    const watching = computePlan({ ...there, now: at(17, 40), snapshot: snapshot({}, at(17, 40), { [show.id]: [start] }) });
+    expect(watching.droppedAnchors).toEqual([]);
+    expect(watching.steps[0]?.targetId).toBe(show.id);
+    // Over: dropped like any past show.
+    const after = computePlan({ ...there, now: start + ((show.kind === 'show' ? show.durationMin : 0) + HELD_SHOW_GRACE_MIN + 1) * 60_000 });
+    expect(after.steps.some((s) => s.targetId === show.id)).toBe(false);
   });
 });

@@ -17,7 +17,7 @@ import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Op
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
-import { MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, wantedRides } from '../domain/planner';
+import { HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
@@ -746,14 +746,21 @@ export class AppStore {
       if (catalog.get(id)?.kind !== 'ride' || n >= wantedRides({ repeats }, id)) done.add(id);
     }
     for (const [id, until] of Object.entries(day.later)) if (until > now) done.add(id);
-    const pos = this.currentPosition();
     const prevFirst = this.state.plan?.steps.find((s) => s.kind !== 'easy-book');
+    // The show (or meeting) was next and the time to leave for it has passed: the app takes it
+    // that the group left, as told; it is on its way, waiting or watching. Not given up until over.
+    const atShow =
+      prevFirst && prevFirst.kind === 'show' && prevFirst.latestDepartAt !== null && prevFirst.latestDepartAt <= now && now < prevFirst.endAt + HELD_SHOW_GRACE_MIN * MINUTE && (prevFirst.targetId === MEET_ID ? day.meeting !== null : day.shows.some((x) => x.showId === prevFirst.targetId && x.start === prevFirst.startAt))
+        ? prevFirst
+        : null;
+    const pos = this.currentPosition();
     const forcedNextId = this.state.forcedNextId && !done.has(this.state.forcedNextId) ? this.state.forcedNextId : undefined;
     const input: PlanInput = {
       // During a break, the plan starts when it ends.
       now: day.pauseUntil !== null && day.pauseUntil > now ? day.pauseUntil : now,
       position: pos,
       positionKey: pos.key,
+      atShowId: atShow?.targetId ?? null,
       catalog,
       snapshot,
       // Disneyland Paris programmes only count where the destination offers them.
@@ -841,7 +848,10 @@ export class AppStore {
   private planAlerts(plan: Plan): void {
     const { now, data } = this.state;
     for (const d of plan.droppedAnchors) {
-      this.pushAlert(`dropped:${d.id}`, 'warn', `Impossible d’arriver à temps pour ${d.name}.`);
+      const pick = this.state.persisted.day.shows.find((s) => s.showId === d.id);
+      // A show that has started is simply over for us; one still ahead could not be reached.
+      if (pick && pick.start <= now) this.pushAlert(`dropped:${d.id}`, 'info', `${d.name} est passé : retiré du plan.`);
+      else this.pushAlert(`dropped:${d.id}`, 'warn', `Impossible d’arriver à temps pour ${d.name}.`);
     }
     // Shows that can no longer be reached are removed from the day's picks.
     const droppedIds = new Set(plan.droppedAnchors.map((d) => d.id));

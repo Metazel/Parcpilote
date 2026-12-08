@@ -79,12 +79,16 @@ const RESERVED_WEIGHT_FACTOR = 3;
 /** Search budget: simulated steps per plan (bounds the cost on phones), and evaluations. */
 const MAX_WORK = 400_000;
 const MAX_EVALUATIONS = 30_000;
+/** After a show the group left for, time to tap « Spectacle vu » before it leaves the plan. */
+export const HELD_SHOW_GRACE_MIN = 20;
 
 export interface PlanInput {
   readonly now: number;
   readonly position: Position;
   /** Id of the place the group stands at (cache key), or a synthetic key. */
   readonly positionKey: string;
+  /** Show the group already left for (on its way, waiting or watching): kept until it ends. */
+  readonly atShowId?: string | null | undefined;
   readonly catalog: ReadonlyMap<string, Place>;
   readonly snapshot: LiveSnapshot;
   readonly profile: GroupProfile;
@@ -117,7 +121,7 @@ export interface PlanInput {
 }
 
 type Anchor =
-  | { readonly type: 'show'; readonly key: string; readonly show: Show; readonly start: number; readonly deadline: number }
+  | { readonly type: 'show'; readonly key: string; readonly show: Show; readonly start: number; readonly deadline: number; /** Arrival deadline to show (held shows keep the real one). */ readonly showDeadline: number; /** The group already left for it: straight there, nothing before. */ readonly held: boolean }
   | { readonly type: 'pa'; readonly key: string; readonly ride: Attraction; readonly booking: PaBooking }
   | {
       readonly type: 'meal';
@@ -473,8 +477,10 @@ class Simulator {
       let endAt: number;
       let latest: number;
       if (a.type === 'show') {
-        latest = a.deadline - walk * MINUTE;
-        if (arrive > a.deadline) missed++;
+        latest = a.showDeadline - walk * MINUTE;
+        // A held show: straight from where the group stands, whatever its arrival deadline.
+        const limit = a.held ? Math.max(a.deadline, now + this.walk(this.input.positionKey, this.input.position, place.id, place) * MINUTE) : a.deadline;
+        if (arrive > limit) missed++;
         startAt = a.start;
         endAt = a.start + a.show.durationMin * MINUTE;
       } else {
@@ -597,9 +603,13 @@ function prepare(input: PlanInput): Prepared {
   for (const pick of input.shows) {
     const show = catalog.get(pick.showId);
     if (!show || show.kind !== 'show' || done.has(show.id)) continue;
-    const deadline = pick.start - show.arriveBeforeMin[level] * MINUTE;
-    if (deadline < now) dropped.push({ id: show.id, name: show.name });
-    else anchors.push({ type: 'show', key: `show:${show.id}`, show, start: pick.start, deadline });
+    const end = pick.start + (show.durationMin + HELD_SHOW_GRACE_MIN) * MINUTE;
+    const held = input.atShowId === show.id && now < end;
+    const showDeadline = pick.start - show.arriveBeforeMin[level] * MINUTE;
+    // Held: the group already left for it; never given up until it is over, nothing planned before.
+    const deadline = held ? Math.max(showDeadline, now) : showDeadline;
+    if (!held && deadline < now) dropped.push({ id: show.id, name: show.name });
+    else anchors.push({ type: 'show', key: `show:${show.id}`, show, start: pick.start, deadline, showDeadline, held });
   }
   for (const booking of input.paBookings) {
     const ride = catalog.get(booking.attractionId);
