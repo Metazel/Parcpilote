@@ -52,7 +52,8 @@ export interface Show extends PlaceBase {
 
 export type Place = Attraction | Show;
 
-export type PoiKind = 'toilets' | 'food' | 'water' | 'picnic';
+/** `rest`: a bench or a shelter to sit down; `shop`: a gift or souvenir shop. */
+export type PoiKind = 'toilets' | 'food' | 'water' | 'picnic' | 'rest' | 'shop';
 
 /** How a place feeds the group: grab-and-go counter or kiosk, or seated table service. */
 export type FoodService = 'quick' | 'table';
@@ -160,6 +161,10 @@ export interface GroupProfile {
    * a ride the little ones cannot do, then rejoin it; null when nobody does.
    */
   readonly bigHeightCm: number | null;
+  /** Time the group leaves the park (minutes after midnight); null: until closing. */
+  readonly leaveAtMin: number | null;
+  /** Arrival before a show: the park's advice (good seats) or just in time (10 min). */
+  readonly showArrival: 'advised' | 'just';
 }
 
 /** Holder plus companions allowed on a Carte Facilité. */
@@ -243,10 +248,19 @@ export interface PlanStep {
 /** `repeat`: planned at least once, but not as many times as wished. */
 export type UnplannedReason = 'closed' | 'height' | 'time' | 'done' | 'repeat';
 
+/** A fixed step the plan cannot honour: over, too late, or clashing with another fixed step. */
+export interface DroppedAnchor {
+  readonly id: string;
+  readonly name: string;
+  readonly reason: 'passed' | 'late' | 'overlap';
+  /** Overlap: the fixed step kept instead. */
+  readonly with: { readonly id: string; readonly name: string; readonly start: number } | null;
+}
+
 export interface Plan {
   readonly computedAt: number;
   readonly steps: readonly PlanStep[];
   readonly unplanned: ReadonlyArray<{ readonly id: string; readonly reason: UnplannedReason }>;
-  readonly droppedAnchors: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly droppedAnchors: readonly DroppedAnchor[];
   readonly totals: { readonly waitMin: number; readonly walkMin: number; readonly mustPlanned: number; readonly mustTotal: number };
 }

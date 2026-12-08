@@ -10,24 +10,26 @@ import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
 import { type ExploitInput, exploits } from '../domain/exploits';
 import { SCORES_KEY } from '../games/scores';
 import { safeId } from '../data/validate';
-import { curatedParks, demoSnapshot } from '../data/demo';
+import { PEAK_WAIT, curatedParks, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, FEED_HEIGHTS, type DestinationDef, type DestinationId, destination } from '../data/destinations';
-import { cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot } from '../data/manual';
-import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Opening, fetchEntityFacts, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
+import { FREE_VISIT_MIN, cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot, withFreeVisits } from '../data/manual';
+import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Opening, StructureCache, fetchEntityFacts, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
 import { HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
-import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
-import { updateCorrection } from '../domain/waits';
+import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkHours, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
+import { typicalWait, updateCorrection } from '../domain/waits';
 import type { PlannerClient } from './planner';
 import type { CompactSight } from '../domain/walkGraph';
 import {
   type CustomPlace,
   type DayProgress,
+  ESCAPE_MAX_RIDES,
   LOG_MAX,
+  MAX_FREE_VISITS,
   type Escape,
   type LogEntry,
   PAUSE_KINDS,
@@ -57,6 +59,16 @@ export interface Alert {
   readonly at: number;
   /** Time to leave (show, Premier Access, table, Carte Facilité): may vibrate and notify. */
   readonly remind: boolean;
+  /** A choice offered with the alert (two chosen shows overlap: keep the other one). */
+  readonly action: AlertAction | null;
+}
+
+export interface AlertAction {
+  readonly label: string;
+  readonly kind: 'keep-show';
+  readonly showId: string;
+  readonly start: number;
+  readonly dropId: string;
 }
 
 export interface DataStatus {
@@ -226,6 +238,13 @@ export interface FreeTime {
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
 
+/** A wait this many times the usual one, and this many minutes above it, is unusual. */
+const UNUSUAL_WAIT_RATIO = 1.6;
+const UNUSUAL_WAIT_MIN = 25;
+
+/** Disneyland Paris' typical busiest waits (curated): first queues before waits are posted. */
+const DLP_PEAKS: ReadonlyMap<string, number> = new Map(Object.entries(PEAK_WAIT));
+
 export class AppStore {
   private state: AppState;
   private readonly listeners = new Set<() => void>();
@@ -243,6 +262,8 @@ export class AppStore {
   /** Destination whose OpenStreetMap data is loaded. */
   private osmDest = '';
   private readonly firedAlerts = new Set<string>();
+  /** Daily feed answers (attraction lists, schedules): downloaded once per park day. */
+  private readonly structure = new StructureCache(() => parkDateKey(this.deps.realNow()));
   private officialRestaurants: ReadonlyArray<{ park: ParkId; id: string; name: string; lat: number; lon: number }> = [];
   private osmData: ReturnType<typeof parseCompactOsm> = null;
   /** The visitor's notes on rides (type, heights, age), per destination. */
@@ -316,7 +337,12 @@ export class AppStore {
 
   private set(patch: Partial<AppState>): void {
     // Every catalogue that enters the state carries the ride facts known for its destination.
-    if (patch.catalog) patch = { ...patch, catalog: this.withFacts(patch.catalog, (patch.resort ?? this.state.resort).def.id) };
+    if (patch.catalog) {
+      const def = (patch.resort ?? this.state.resort).def;
+      const visits = (patch.persisted ?? this.state.persisted).freeVisits;
+      const catalog = def.live ? patch.catalog : withFreeVisits(patch.catalog, visits, def.id);
+      patch = { ...patch, catalog: this.withFacts(catalog, def.id) };
+    }
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn();
   }
@@ -427,7 +453,7 @@ export class AppStore {
     }
     const real = this.deps.realNow();
     try {
-      const bundle = await loadLive(this.deps.fetchFn, def, def.id === 'dlp' ? seedCatalog() : new Map(), real);
+      const bundle = await loadLive(this.deps.fetchFn, def, def.id === 'dlp' ? seedCatalog() : new Map(), real, this.structure);
       if (def.id !== this.def.id) return; // destination changed meanwhile
       this.liveFailures = 0;
       this.nextLiveAttempt = real + LIVE_REFRESH_MS;
@@ -524,6 +550,22 @@ export class AppStore {
       if (a) attractions[id] = { ...a, status: 'DOWN', standby: null, singleRider: null };
     }
     return { ...snap, attractions };
+  }
+
+  /** The snapshot the plan works with: the group's leaving time ends the day when it comes first. */
+  private planSnapshot(): LiveSnapshot | null {
+    const snap = this.effectiveSnapshot();
+    const leave = this.leaveAt();
+    if (!snap || leave === null) return snap;
+    const hours: Record<string, ParkHours> = {};
+    for (const [id, h] of Object.entries(snap.hours)) hours[id] = leave > h.open && leave < h.close ? { ...h, close: leave } : h;
+    return { ...snap, hours };
+  }
+
+  /** Today's leaving time chosen by the group, or null (until closing). */
+  leaveAt(): number | null {
+    const m = this.state.persisted.profile?.leaveAtMin ?? null;
+    return m === null ? null : parkWallTime(this.state.now, m);
   }
 
   // ---- map data (OpenStreetMap) --------------------------------------------
@@ -732,7 +774,7 @@ export class AppStore {
   /** Everything the planner needs, as things stand; null without data or group. */
   private planInputNow(override?: { readonly wishes: ReadonlyArray<readonly [string, Priority]>; readonly profile: GroupProfile }): PlanInput | null {
     const { persisted, now } = this.state;
-    const snapshot = this.effectiveSnapshot();
+    const snapshot = this.planSnapshot();
     const profile = override?.profile ?? persisted.profile;
     if (!snapshot || !profile) return null;
     const { day } = persisted;
@@ -783,6 +825,7 @@ export class AppStore {
       easyAccessReservation: profile.easyAccess && this.def.features.easyAccess ? day.easyAccess : null,
       previousNextId: prevFirst?.kind === 'ride' ? prevFirst.targetId : undefined,
       forcedNextId,
+      typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
     };
     return input;
   }
@@ -807,6 +850,8 @@ export class AppStore {
     });
     this.set({ plan, planPending: false, advice, forcedNextId: forcedNextId ?? null });
     this.planAlerts(plan);
+    this.followEscape(plan);
+    this.leavingAlert();
   }
 
   /** Current plan without some steps, shown while the new plan is computed. */
@@ -817,11 +862,24 @@ export class AppStore {
 
   // ---- alerts -------------------------------------------------------------
 
-  private pushAlert(key: string, level: Alert['level'], text: string, remind = false): void {
+  private pushAlert(key: string, level: Alert['level'], text: string, remind = false, action: AlertAction | null = null): void {
     if (this.firedAlerts.has(key)) return;
     this.firedAlerts.add(key);
-    const alert: Alert = { id: key, level, text, at: this.state.now, remind };
+    const alert: Alert = { id: key, level, text, at: this.state.now, remind, action };
     this.set({ alerts: [alert, ...this.state.alerts.filter((a) => a.id !== key)].slice(0, MAX_ALERTS) });
+  }
+
+  /** Overlapping shows: keep the one the plan gave up, drop the other. */
+  runAlertAction(id: string): void {
+    const action = this.state.alerts.find((a) => a.id === id)?.action;
+    this.dismissAlert(id);
+    if (!action || action.kind !== 'keep-show') return;
+    const show = this.state.catalog.get(action.showId);
+    if (show?.kind !== 'show' || action.start <= this.state.now) return;
+    const shows = this.state.persisted.day.shows.filter((x) => x.showId !== action.dropId && x.showId !== action.showId);
+    this.patchDay({ shows: [...shows, { showId: action.showId, start: action.start }] });
+    this.firedAlerts.delete(`dropped:${action.showId}`);
+    this.recompute();
   }
 
   dismissAlert(id: string): void {
@@ -853,8 +911,13 @@ export class AppStore {
     for (const d of plan.droppedAnchors) {
       const pick = this.state.persisted.day.shows.find((s) => s.showId === d.id);
       // A show that has started is simply over for us; one still ahead could not be reached.
-      if (pick && pick.start <= now) this.pushAlert(`dropped:${d.id}`, 'info', `${d.name} est passé : retiré du plan.`);
-      else this.pushAlert(`dropped:${d.id}`, 'warn', `Impossible d’arriver à temps pour ${d.name}.`);
+      if (d.reason === 'passed' || (pick && pick.start <= now)) this.pushAlert(`dropped:${d.id}`, 'info', `${d.name} est passé : retiré du plan.`);
+      else if (d.reason === 'overlap' && d.with && pick) {
+        const keep = d.with.id === MEET_ID ? 'le rendez-vous' : `${d.with.name} (${formatHM(d.with.start)})`;
+        // Both were chosen: the visitor decides which one to keep.
+        const swap = d.with.id !== MEET_ID && this.state.persisted.day.shows.some((x) => x.showId === d.with!.id) ? { label: `Garder ${d.name} à la place`, kind: 'keep-show' as const, showId: d.id, start: pick.start, dropId: d.with.id } : null;
+        this.pushAlert(`dropped:${d.id}`, 'warn', `${d.name} (${formatHM(pick.start)}) chevauche ${keep}, gardé : ${d.name} est retiré du plan.`, false, swap);
+      } else this.pushAlert(`dropped:${d.id}`, 'warn', `Impossible d’arriver à temps pour ${d.name}.`);
     }
     // Shows that can no longer be reached are removed from the day's picks.
     const droppedIds = new Set(plan.droppedAnchors.map((d) => d.id));
@@ -1042,6 +1105,20 @@ export class AppStore {
     this.recompute();
   }
 
+  /**
+   * A wait far above what this ride usually shows at this time of day (a peak, a slow queue):
+   * the visitor may prefer to come back later. Null when the wait looks ordinary or is unknown.
+   */
+  unusualWait(rideId: string): { readonly now: number; readonly usual: number } | null {
+    const ride = this.state.catalog.get(rideId);
+    const posted = this.state.snapshot?.attractions[rideId]?.standby ?? null;
+    if (ride?.kind !== 'ride' || posted === null || this.state.data.mode === 'manual') return null;
+    const peak = this.def.id === 'dlp' ? (DLP_PEAKS.get(rideId) ?? null) : null;
+    if (peak === null) return null;
+    const usual = typicalWait(peak, parkMinutesOfDay(this.state.now));
+    return posted >= usual * UNUSUAL_WAIT_RATIO && posted - usual >= UNUSUAL_WAIT_MIN ? { now: posted, usual } : null;
+  }
+
   /** "Plus tard": the ride or show leaves the plan for a while, then comes back by itself. */
   postpone(targetId: string, minutes = 60): void {
     if (!this.state.catalog.has(targetId) || !Number.isInteger(minutes) || minutes < 10 || minutes > 180) return;
@@ -1118,40 +1195,81 @@ export class AppStore {
     return out.sort((a, b) => Number(b.wished) - Number(a.wished) || a.totalMin - b.totalMin);
   }
 
-  /** The « grands » leave for a ride: when they should be back, and where the group will be then. */
+  /**
+   * The « grands » leave for a ride (or, already away, chain one more): when they should be
+   * back, and where the group will be then.
+   */
   startEscape(rideId: string): void {
     const ride = this.state.catalog.get(rideId);
     const live = this.state.snapshot?.attractions[rideId];
     const profile = this.state.persisted.profile;
     if (ride?.kind !== 'ride' || !live || live.standby === null || !profile || profile.bigHeightCm === null || ride.minHeightCm > profile.bigHeightCm) return;
     const now = this.state.now;
-    const walkTo = this.walkMinutesTo(ride);
-    const off = now + (walkTo + live.standby + ride.durationMin) * MINUTE;
-    // Where the group will be when the « grands » leave the ride: the step under way then.
-    const steps = this.state.plan?.steps ?? [];
-    const at = steps.find((st) => st.arriveAt <= off && st.endAt >= off) ?? steps.find((st) => st.arriveAt >= off) ?? null;
+    const prev = this.state.persisted.day.escape;
+    if (prev && (prev.before.length + 1 >= ESCAPE_MAX_RIDES || prev.rideId === rideId)) return;
     const snapshot = this.state.snapshot;
-    const meetPos = at ? at.position : this.currentPosition();
-    const back = walkMinutes(ride, meetPos, { pace: profile.pace, stroller: false }, this.network(), snapshot ? entrancesOf(snapshot) : undefined);
+    const entrances = snapshot ? entrancesOf(snapshot) : undefined;
+    const bigs = { pace: profile.pace, stroller: false };
+    const prevRide = prev ? this.state.catalog.get(prev.rideId) : undefined;
+    // Chained: from the previous ride's exit, once they are off it.
+    const from = prev ? Math.max(now, prev.offAt) : now;
+    const walkTo = prev && prevRide ? walkMinutes(prevRide, ride, bigs, this.network(), entrances) : this.walkMinutesTo(ride);
+    const offAt = from + (walkTo + live.standby + ride.durationMin) * MINUTE;
+    const meet = this.escapeMeet(ride, offAt, this.state.plan?.steps ?? []);
     const escape: Escape = {
       rideId,
       name: ride.name.slice(0, 80),
-      since: now,
-      returnAt: Math.round(off + back * MINUTE),
-      meet: at ? at.name.slice(0, 80) || null : null,
+      since: prev?.since ?? now,
+      returnAt: Math.round(meet.at),
+      meet: meet.name,
       waitMin: Math.round(live.standby),
-      walkMin: Math.round(walkTo + back),
+      walkMin: Math.round((prev ? prev.walkMin : 0) + walkTo + meet.walkMin),
+      offAt: Math.round(offAt),
+      before: prev ? [...prev.before, { id: prev.rideId, name: prev.name, waitMin: prev.waitMin }] : [],
     };
     this.patchDay({ escape });
+  }
+
+  /** Where the group will be when the « grands » come off `ride` at `offAt`, and when they get there. */
+  private escapeMeet(ride: Attraction, offAt: number, steps: readonly PlanStep[]): { readonly name: string | null; readonly at: number; readonly walkMin: number } {
+    const profile = this.state.persisted.profile;
+    const snapshot = this.state.snapshot;
+    const at = steps.find((st) => st.arriveAt <= offAt && st.endAt >= offAt) ?? steps.find((st) => st.arriveAt >= offAt) ?? null;
+    const meetPos = at ? at.position : this.currentPosition();
+    const back = walkMinutes(ride, meetPos, { pace: profile?.pace ?? 'normal', stroller: false }, this.network(), snapshot ? entrancesOf(snapshot) : undefined);
+    return { name: at ? at.name.slice(0, 80) || null : null, at: offAt + back * MINUTE, walkMin: back };
+  }
+
+  /** Shortly before the group's leaving time: the nearest souvenir shop, if one is known. */
+  private leavingAlert(): void {
+    const leave = this.leaveAt();
+    const now = this.state.now;
+    if (leave === null || now < leave - 40 * MINUTE || now > leave - 15 * MINUTE) return;
+    const shop = this.nearest('shop', 1)[0];
+    if (!shop) return;
+    this.pushAlert(`leave-shop:${this.state.persisted.day.dateKey}`, 'info', `Départ prévu à ${formatHM(leave)} : une boutique avant de partir ? La plus proche : ${shop.poi.name}, ${Math.max(1, Math.round(shop.min))} min à pied.`);
+  }
+
+  /** The plan moved while the « grands » are away: the meeting place follows, and the group is told. */
+  private followEscape(plan: Plan): void {
+    const e = this.state.persisted.day.escape;
+    const ride = e ? this.state.catalog.get(e.rideId) : undefined;
+    if (!e || ride?.kind !== 'ride' || this.state.now > e.returnAt) return;
+    const meet = this.escapeMeet(ride, e.offAt, plan.steps);
+    if (meet.name === e.meet) return;
+    const returnAt = Math.round(meet.at);
+    this.patchDay({ escape: { ...e, meet: meet.name, returnAt } });
+    this.pushAlert(`escape-meet:${e.since}:${meet.name ?? ''}`, 'warn', `Escapade : le plan a changé, les grands vous retrouveront ${meet.name ? `à ${meet.name}` : 'là où vous êtes'} vers ${formatHM(returnAt)}. Prévenez-les.`, true);
   }
 
   /** The « grands » are back: a stamp in the day's carnet, and the group goes on together. */
   endEscape(): void {
     const e = this.state.persisted.day.escape;
     if (!e) return;
-    const entry: LogEntry = { id: e.rideId, kind: 'ride', name: `${e.name} (les grands)`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, e.waitMin), walkMin: Math.min(240, e.walkMin), park: safeId(this.state.catalog.get(e.rideId)?.park) };
-    this.patchDay({ escape: null, log: [...this.state.persisted.day.log, entry].slice(-LOG_MAX) });
-    this.pushAlert(`escape-end:${e.since}`, 'info', `Les grands sont de retour de ${e.name} : le groupe repart ensemble.`);
+    const stamp = (id: string, name: string, waitMin: number, walkMin: number): LogEntry => ({ id, kind: 'ride', name: `${name} (les grands)`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, waitMin), walkMin: Math.min(240, walkMin), park: safeId(this.state.catalog.get(id)?.park) });
+    const entries = [...e.before.map((b) => stamp(b.id, b.name, b.waitMin, 0)), stamp(e.rideId, e.name, e.waitMin, e.walkMin)];
+    this.patchDay({ escape: null, log: [...this.state.persisted.day.log, ...entries].slice(-LOG_MAX) });
+    this.pushAlert(`escape-end:${e.since}`, 'info', `Les grands sont de retour de ${[...e.before.map((b) => b.name), e.name].join(', puis ')} : le groupe repart ensemble.`);
   }
 
   /**
@@ -1161,10 +1279,14 @@ export class AppStore {
    */
   freeTime(): FreeTime | null {
     const { plan, persisted, catalog, now } = this.state;
-    const snapshot = this.effectiveSnapshot();
+    const snapshot = this.planSnapshot();
     const profile = persisted.profile;
     if (!plan || !snapshot || !profile || persisted.wishes.length === 0) return null;
-    if (plan.steps.some((st) => st.kind === 'ride' || st.kind === 'pa' || st.kind === 'easy-book')) return null;
+    // Rides still planned: free time only while waiting for a set-time step that comes first
+    // (rides that did not fit before the fireworks wait until after).
+    const first = plan.steps[0];
+    const ridesLeft = plan.steps.some((st) => st.kind === 'ride' || st.kind === 'pa' || st.kind === 'easy-book');
+    if (ridesLeft && !(first && first.latestDepartAt !== null && first.kind !== 'pa')) return null;
     const here = this.currentPosition();
     const hours = snapshot.hours[here.park] ?? Object.values(snapshot.hours)[0];
     if (!hours || now < hours.open || now >= hours.close) return null;
@@ -1338,6 +1460,12 @@ export class AppStore {
   /** Puts a meeting in our plan (one at a time). False when it is in the past, too far or too long. */
   setMeeting(m: Meeting): boolean {
     const now = this.state.now;
+    const away = this.state.persisted.day.escape;
+    if (away && m.at < away.returnAt) {
+      // The whole group cannot be there: the « grands » are not back yet.
+      this.pushAlert(`meet-escape:${m.at}`, 'warn', `Rendez-vous de ${formatHM(m.at)} non ajouté : les grands ne seront de retour que vers ${formatHM(away.returnAt)}. Fixez-le plus tard, ou terminez l’escapade d’abord.`);
+      return false;
+    }
     if (m.at < now + 5 * MINUTE || m.at > now + 16 * 60 * MINUTE || !Number.isInteger(m.minutes) || m.minutes < MEET_MIN_DURATION || m.minutes > MEET_MAX_DURATION) return false;
     const label = cleanLabel(m.place.label, PLACE_LABEL_MAX);
     if (!label) return false;
@@ -1573,6 +1701,27 @@ export class AppStore {
     if (this.state.data.mode === 'manual') this.manualTick(true);
     else this.recompute();
     return id;
+  }
+
+  /**
+   * Estimated mode: a place without session (labyrinth, garden) marked « visite libre » is
+   * planned like a ride; unmarked, it is a show again. Sessions picked for it are dropped.
+   */
+  setFreeVisit(id: string, on: boolean, length?: number): boolean {
+    const place = this.state.catalog.get(id);
+    if (this.def.live || !place || place.kind !== (on ? 'show' : 'ride')) return false;
+    // A place the visitor added keeps the length they gave; others get a typical visit.
+    const durationMin = length ?? (id.startsWith('custom-') ? place.durationMin : FREE_VISIT_MIN);
+    if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 180) return false;
+    const others = this.state.persisted.freeVisits.filter((v) => !(v.dest === this.def.id && v.id === id));
+    if (on && others.length >= MAX_FREE_VISITS) return false;
+    const freeVisits = on ? [...others, { dest: this.def.id, id, durationMin }] : others;
+    const day = this.state.persisted.day;
+    this.persist({ freeVisits, day: { ...day, shows: day.shows.filter((x) => x.showId !== id), manualShowtimes: on ? Object.fromEntries(Object.entries(day.manualShowtimes).filter(([k]) => k !== id)) : day.manualShowtimes } });
+    this.set({ catalog: withFreeVisits(this.state.catalog, freeVisits, this.def.id, on ? undefined : id) });
+    if (this.state.data.mode === 'manual') this.manualTick(true);
+    else this.recompute();
+    return true;
   }
 
   removeCustomPlace(id: string): void {

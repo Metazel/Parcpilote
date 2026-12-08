@@ -2,6 +2,8 @@ import { type Entrances, type NetworkFn, createWalkCache, haversineM } from './g
 import { MINUTE, minuteOfDayFn, parkWallTime } from './time';
 import {
   type Attraction,
+  type CrowdLevel,
+  type DroppedAnchor,
   EASY_ACCESS_MAX_PARTY,
   type GeoPoint,
   type ParkId,
@@ -26,7 +28,7 @@ import {
   type UnplannedReason,
   type WaitCorrection,
 } from './types';
-import { SINGLE_RIDER_MIN_GAIN, crowdLevel, predictWaitAt } from './waits';
+import { SINGLE_RIDER_MIN_GAIN, crowdLevel, predictWaitAt, typicalWait } from './waits';
 
 /**
  * Planner: a time-dependent orienteering problem with time windows, solved by a
@@ -61,6 +63,11 @@ const EASY_ACCESS_MOVE_MIN_WAIT = 15;
 export const OTHERS_REGROUP_TOLERANCE_MIN = 10;
 /** Default wait when a ride has no published wait (minutes). */
 export const UNKNOWN_WAIT_MIN = 15;
+/**
+ * Busiest typical wait by intensity, for rides without a known one: before opening (no wait
+ * posted yet) the first queues are estimated from the day's curve instead of a flat 15 min.
+ */
+const PEAK_BY_INTENSITY: Readonly<Record<1 | 2 | 3, number>> = { 1: 25, 2: 40, 3: 55 };
 /** The next step only changes if the new plan saves more than this (minutes). */
 export const HYSTERESIS_MIN = 10;
 /** A table reservation is kept if the group arrives at most this late (minutes). */
@@ -74,6 +81,21 @@ export const LUNCH_SLACK_MIN = 60;
 
 const WEIGHT_SCALE = 10_000;
 const MISSED_ANCHOR_PENALTY = 1e9;
+/**
+ * A show reached with less margin than wanted is kept (« on y va quand même ») as long as the
+ * group gets there this many minutes before it starts; each minute short weighs like a ride
+ * minute times this factor, so rides are not squeezed in at the cost of the margin.
+ */
+export const SHOW_MIN_MARGIN_MIN = 3;
+const SHORT_MARGIN_PENALTY = 5_000;
+/** « Juste à l'heure »: the arrival margin the visitor chose instead of the park's advice. */
+export const SHOW_JUST_MARGIN_MIN = 10;
+
+/** Minutes before a show the group wants to be there, by crowd level and the visitor's choice. */
+export function showMargin(show: Show, level: CrowdLevel, profile: Pick<GroupProfile, 'showArrival'>): number {
+  const advised = show.arriveBeforeMin[level];
+  return profile.showArrival === 'just' ? Math.min(advised, SHOW_JUST_MARGIN_MIN) : advised;
+}
 const OTHERS_IDLE_PENALTY_MIN = 5;
 const RESERVED_WEIGHT_FACTOR = 3;
 /** Search budget: simulated steps per plan (bounds the cost on phones), and evaluations. */
@@ -116,6 +138,8 @@ export interface PlanInput {
   readonly previousNextId?: string | undefined;
   /** Ride the user explicitly asked to do next ("Faire maintenant"). */
   readonly forcedNextId?: string | undefined;
+  /** Ride id → busiest typical wait (minutes), when known: estimates waits not posted yet. */
+  readonly typicalPeak?: ReadonlyMap<string, number> | undefined;
   /** Pedestrian network distances (OpenStreetMap); straight-line model when absent. */
   readonly network?: NetworkFn | undefined;
 }
@@ -162,6 +186,8 @@ interface SimResult {
   readonly elapsedMin: number;
   readonly feasible: boolean;
   readonly missed: number;
+  /** Minutes of show margin given up, all shows together (kept, but less well placed). */
+  readonly short: number;
   /** Ride item keys in the sequence that could not be done (park closed by arrival). */
   readonly skipped: ReadonlySet<string>;
   /** Ride item key → index of its step. */
@@ -267,10 +293,16 @@ class Simulator {
     let v = this.standbyCache.get(key);
     if (v === undefined) {
       const live = this.input.snapshot.attractions[ride.id];
-      v = live?.standby == null ? UNKNOWN_WAIT_MIN : predictWaitAt(live.standby, this.nowMin, this.minuteOfDay(arrive), (arrive - this.input.now) / MINUTE, this.input.corrections[ride.id]);
+      v = live?.standby == null ? this.unknownWait(ride, arrive) : predictWaitAt(live.standby, this.nowMin, this.minuteOfDay(arrive), (arrive - this.input.now) / MINUTE, this.input.corrections[ride.id]);
       this.standbyCache.set(key, v);
     }
     return v;
+  }
+
+  /** No wait posted (before opening, or a feed without waits): the ride's typical day. */
+  private unknownWait(ride: Attraction, arrive: number): number {
+    const peak = this.input.typicalPeak?.get(ride.id) ?? PEAK_BY_INTENSITY[ride.intensity];
+    return typicalWait(peak, this.minuteOfDay(arrive));
   }
 
   private singleWait(ride: Attraction, arrive: number): number | null {
@@ -304,6 +336,7 @@ class Simulator {
     let posKey = this.input.positionKey;
     let weight = 0;
     let missed = 0;
+    let short = 0;
     let othersIdle = 0;
     const steps: PlanStep[] = [];
     const skipped = new Set<string>();
@@ -480,7 +513,11 @@ class Simulator {
         latest = a.showDeadline - walk * MINUTE;
         // A held show: straight from where the group stands, whatever its arrival deadline.
         const limit = a.held ? Math.max(a.deadline, now + this.walk(this.input.positionKey, this.input.position, place.id, place) * MINUTE) : a.deadline;
-        if (arrive > limit) missed++;
+        // Too late for the margin wanted, still before it starts: kept, less well placed.
+        if (arrive > limit && !a.held) {
+          if (arrive <= a.start - SHOW_MIN_MARGIN_MIN * MINUTE) short += (arrive - limit) / MINUTE;
+          else missed++;
+        } else if (arrive > limit) missed++;
         startAt = a.start;
         endAt = a.start + a.show.durationMin * MINUTE;
       } else {
@@ -514,8 +551,8 @@ class Simulator {
 
     const elapsedMin = (t - now) / MINUTE;
     const walkTotal = steps.reduce((s, x) => s + x.walkMin, 0);
-    const score = weight * WEIGHT_SCALE - elapsedMin - 0.1 * walkTotal - othersIdle * OTHERS_IDLE_PENALTY_MIN - missed * MISSED_ANCHOR_PENALTY;
-    return { steps, score, weight, elapsedMin, feasible: missed === 0, missed, skipped, stepOf };
+    const score = weight * WEIGHT_SCALE - elapsedMin - 0.1 * walkTotal - othersIdle * OTHERS_IDLE_PENALTY_MIN - missed * MISSED_ANCHOR_PENALTY - short * SHORT_MARGIN_PENALTY;
+    return { steps, score, weight, elapsedMin, feasible: missed === 0, missed, short, skipped, stepOf };
   }
 }
 
@@ -523,7 +560,7 @@ interface Prepared {
   readonly candidates: RideItem[];
   readonly anchors: Anchor[];
   readonly unplanned: Array<{ id: string; reason: UnplannedReason }>;
-  readonly dropped: Array<{ id: string; name: string }>;
+  readonly dropped: DroppedAnchor[];
   readonly mustTotal: number;
   readonly repBase: ReadonlyMap<string, number>;
   readonly reservedKey: string | null;
@@ -605,16 +642,17 @@ function prepare(input: PlanInput): Prepared {
     if (!show || show.kind !== 'show' || done.has(show.id)) continue;
     const end = pick.start + (show.durationMin + HELD_SHOW_GRACE_MIN) * MINUTE;
     const held = input.atShowId === show.id && now < end;
-    const showDeadline = pick.start - show.arriveBeforeMin[level] * MINUTE;
+    const showDeadline = pick.start - showMargin(show, level, profile) * MINUTE;
     // Held: the group already left for it; never given up until it is over, nothing planned before.
     const deadline = held ? Math.max(showDeadline, now) : showDeadline;
-    if (!held && deadline < now) dropped.push({ id: show.id, name: show.name });
+    // Past the margin wanted but not the start: still worth going, with less margin.
+    if (!held && pick.start - SHOW_MIN_MARGIN_MIN * MINUTE < now) dropped.push({ id: show.id, name: show.name, reason: pick.start <= now ? 'passed' : 'late', with: null });
     else anchors.push({ type: 'show', key: `show:${show.id}`, show, start: pick.start, deadline, showDeadline, held });
   }
   for (const booking of input.paBookings) {
     const ride = catalog.get(booking.attractionId);
     if (!ride || ride.kind !== 'ride' || done.has(ride.id) || booking.used) continue;
-    if (booking.returnEnd < now) dropped.push({ id: ride.id, name: `${ride.name} (Premier Access)` });
+    if (booking.returnEnd < now) dropped.push({ id: ride.id, name: `${ride.name} (Premier Access)`, reason: 'passed', with: null });
     else anchors.push({ type: 'pa', key: `pa:${ride.id}`, ride, booking });
   }
   for (const slot of ['lunch', 'dinner'] as const) {
@@ -666,14 +704,15 @@ function construct(sim: Simulator, input: PlanInput, candidates: readonly RideIt
   for (let k = 0; k <= anchorItems.length; k++) {
     // A ride is only taken if every remaining anchor can still be honoured after it.
     const tail = anchorItems.slice(k);
-    const baseline = sim.run([...seq, ...tail]).missed;
+    const baseRun = sim.run([...seq, ...tail]);
+    const baseline = baseRun.missed;
     for (;;) {
       const base = sim.run(seq);
       let best: { key: string; utility: number } | null = null;
       const lastEnd = base.steps.at(-1)?.endAt ?? input.now;
       for (const [key, c] of remaining) {
         const trial = sim.run([...seq, c, ...tail]);
-        if (trial.missed > baseline || trial.skipped.has(key)) continue;
+        if (trial.missed > baseline || trial.short > baseRun.short + 0.5 || trial.skipped.has(key)) continue;
         const step = trial.steps[trial.stepOf.get(key) ?? -1];
         if (!step) continue;
         const cost = Math.max(5, (step.endAt - lastEnd) / MINUTE);
@@ -824,11 +863,17 @@ function toPlan(input: PlanInput, prep: Prepared, res: SimResult): Plan {
   const dropped = [...prep.dropped];
   // Anchors that the best plan still cannot honour are reported, not silently kept.
   if (!res.feasible) {
+    let prevTimed: PlanStep | null = null;
     for (const s of res.steps) {
       const timed = s.kind === 'show' || s.kind === 'pa' || (s.kind === 'meal' && s.meal?.reservationAt != null);
-      if (timed && s.latestDepartAt !== null && s.departAt > s.latestDepartAt) {
-        dropped.push({ id: s.targetId, name: s.name });
-      }
+      if (!timed) continue;
+      // A show reached a few minutes before it starts is kept, with less margin.
+      const late = s.kind === 'show' ? s.arriveAt > s.startAt - SHOW_MIN_MARGIN_MIN * MINUTE : s.latestDepartAt !== null && s.departAt > s.latestDepartAt;
+      if (late) {
+        // Overlap: the previous fixed step still runs when the group should leave for this one.
+        const clash = prevTimed && s.latestDepartAt !== null && prevTimed.endAt > s.latestDepartAt ? prevTimed : null;
+        dropped.push({ id: s.targetId, name: s.name, reason: clash ? 'overlap' : 'late', with: clash ? { id: clash.targetId, name: clash.name, start: clash.startAt } : null });
+      } else prevTimed = s;
     }
   }
   const mustPlanned = new Set<string>();

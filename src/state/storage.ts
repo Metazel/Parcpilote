@@ -96,7 +96,14 @@ export interface Escape {
   readonly meet: string | null;
   readonly waitMin: number;
   readonly walkMin: number;
+  /** When they leave the last ride (then walk back to the group). */
+  readonly offAt: number;
+  /** Rides done before the current one during the same escapade (chained). */
+  readonly before: ReadonlyArray<{ readonly id: string; readonly name: string; readonly waitMin: number }>;
 }
+
+/** Most rides chained in one escapade. */
+export const ESCAPE_MAX_RIDES = 4;
 
 export type LogKind = 'ride' | 'show' | 'pa' | 'meal';
 export const LOG_KINDS: readonly LogKind[] = ['ride', 'show', 'pa', 'meal'];
@@ -170,7 +177,21 @@ export interface PersistedState {
   readonly saved: Readonly<Record<string, SavedList>>;
   readonly custom: readonly CustomPlace[];
   readonly catalogCache: CatalogCache | null;
+  /**
+   * Places of a park without live feed that the visitor marked « visite libre » (no session:
+   * a labyrinth, a garden): planned like a ride, with a typical visit length and an estimated wait.
+   */
+  readonly freeVisits: readonly FreeVisit[];
 }
+
+export interface FreeVisit {
+  readonly dest: string;
+  readonly id: string;
+  readonly durationMin: number;
+}
+
+/** Most free visits kept, all parks together. */
+export const MAX_FREE_VISITS = 200;
 
 export const DEFAULT_PROFILE: GroupProfile = {
   size: 4,
@@ -185,6 +206,8 @@ export const DEFAULT_PROFILE: GroupProfile = {
   emhAccess: false,
   easyAccess: false,
   bigHeightCm: null,
+  leaveAtMin: null,
+  showArrival: 'advised',
 };
 
 export function emptyDay(now: number): DayProgress {
@@ -204,6 +227,7 @@ export function defaultState(now: number): PersistedState {
     saved: {},
     custom: [],
     catalogCache: null,
+    freeVisits: [],
   };
 }
 
@@ -225,6 +249,9 @@ function parseMeal(v: unknown, slot: MealSlot, fallbackMode: MealMode): MealPref
   const mode = v.mode === undefined ? fallbackMode : oneOf(v.mode, MEAL_MODES);
   return enabled === null || atMin === null || durationMin === null || !mode ? null : { enabled, atMin, durationMin, mode };
 }
+
+/** Leaving time bounds (minutes after midnight). */
+export const LEAVE_WINDOW: readonly [number, number] = [10 * 60, 23 * 60 + 59];
 
 export function parseProfile(v: unknown): GroupProfile | null {
   if (!isRecord(v) || !isRecord(v.lunch)) return null;
@@ -248,7 +275,12 @@ export function parseProfile(v: unknown): GroupProfile | null {
   // Absent before v0.17: no escapade. Only meaningful above the smallest member's height.
   const big = v.bigHeightCm === undefined || v.bigHeightCm === null ? null : int(v.bigHeightCm, 60, 220);
   const bigHeightCm = big !== null && smallest !== null && big > smallest ? big : null;
-  return { size, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, bigHeightCm };
+  // Absent before v0.22: until closing, and the park's advice before a show.
+  const leaveAtMin = v.leaveAtMin === undefined || v.leaveAtMin === null ? null : int(v.leaveAtMin, LEAVE_WINDOW[0], LEAVE_WINDOW[1]);
+  if (leaveAtMin === null && v.leaveAtMin !== undefined && v.leaveAtMin !== null) return null;
+  const showArrival = v.showArrival === undefined ? 'advised' : oneOf(v.showArrival, ['advised', 'just'] as const);
+  if (!showArrival) return null;
+  return { size, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, bigHeightCm, leaveAtMin, showArrival };
 }
 
 function parseIdList(v: unknown, max = 300): string[] {
@@ -342,6 +374,18 @@ function parseCustom(v: unknown): CustomPlace[] {
     const kind = oneOf(c.kind, ['ride', 'show'] as const);
     const durationMin = int(c.durationMin, 1, 180);
     if (dest && id && id.startsWith('custom-') && name && kind && durationMin !== null && !out.some((x) => x.id === id)) out.push({ dest, id, name, kind, durationMin });
+  }
+  return out;
+}
+
+function parseFreeVisits(v: unknown): FreeVisit[] {
+  const out: FreeVisit[] = [];
+  for (const c of arr(v, MAX_FREE_VISITS) ?? []) {
+    if (!isRecord(c)) continue;
+    const dest = oneOf(c.dest, DESTINATION_IDS);
+    const id = safeId(c.id);
+    const durationMin = int(c.durationMin, 5, 180);
+    if (dest && id && durationMin !== null && !out.some((x) => x.dest === dest && x.id === id)) out.push({ dest, id, durationMin });
   }
   return out;
 }
@@ -513,7 +557,20 @@ function parseEscape(v: unknown): Escape | null {
   const waitMin = int(v.waitMin, 0, 600);
   const walkMin = int(v.walkMin, 0, 240);
   if (!rideId || !name || since === null || returnAt === null || returnAt < since || (v.meet !== null && meet === null) || waitMin === null || walkMin === null) return null;
-  return { rideId, name, since, returnAt, meet, waitMin, walkMin };
+  // Absent before v0.22: one ride, off when back (no chaining).
+  const offAt = v.offAt === undefined ? returnAt : epoch(v.offAt);
+  if (offAt === null || offAt < since || offAt > returnAt) return null;
+  const before: Array<Escape['before'][number]> = [];
+  for (const b of arr(v.before, ESCAPE_MAX_RIDES - 1) ?? []) {
+    if (!isRecord(b)) return null;
+    const id = safeId(b.id);
+    const n = str(b.name, 80);
+    const w = int(b.waitMin, 0, 600);
+    if (!id || !n || w === null) return null;
+    before.push({ id, name: n, waitMin: w });
+  }
+  if (v.before !== undefined && !Array.isArray(v.before)) return null;
+  return { rideId, name, since, returnAt, meet, waitMin, walkMin, offAt, before };
 }
 
 function parseLog(v: unknown): LogEntry[] {
@@ -647,6 +704,7 @@ export function loadState(storage: StorageLike, now: number): PersistedState {
     saved: parseSaved(json.saved),
     custom: parseCustom(json.custom),
     catalogCache: parseCatalogCache(json.catalogCache, now),
+    freeVisits: parseFreeVisits(json.freeVisits),
   };
 }
 

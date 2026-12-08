@@ -107,6 +107,35 @@ describe('« Escapade des grands »', () => {
     expect(s.getState().persisted.day.log.at(-1)?.name).toBe('Indiana Jones and the Temple of Peril (les grands)');
   });
 
+  it('chains a second ride, keeps the meeting place in step with the plan, and refuses a meeting before they are back', async () => {
+    const clock = { t: at(11) };
+    const { s, storage } = await demo(clock, family);
+    s.setWish('dlp-dumbo', 'must');
+    s.setWish('dlp-peter-pan', 'must');
+    s.startEscape('dlp-indiana-jones');
+    const first = s.getState().persisted.day.escape!;
+    s.startEscape('dlp-big-thunder');
+    const e = s.getState().persisted.day.escape!;
+    expect(e.before.map((b) => b.id)).toEqual(['dlp-indiana-jones']);
+    expect(e.since).toBe(first.since);
+    expect(e.offAt).toBeGreaterThan(first.offAt);
+    expect(e.returnAt).toBeGreaterThan(first.returnAt);
+    expect(loadState(storage, clock.t).day.escape).toEqual(e);
+    // The family changes its plan: the meeting place follows, and the group is told.
+    s.setWish('dlp-dumbo', null);
+    s.setWish('dlp-peter-pan', null);
+    s.setWish('dlp-small-world', 'must');
+    const moved = s.getState().persisted.day.escape!;
+    if (moved.meet !== e.meet) expect(s.getState().alerts.some((a) => a.text.startsWith('Escapade : le plan a changé'))).toBe(true);
+    // A meeting before they are back cannot gather the whole group.
+    expect(s.setMeeting({ place: { id: null, label: 'Château', lat: 48.8732, lon: 2.7764 }, at: moved.returnAt - 10 * MINUTE, minutes: 15, with: null })).toBe(false);
+    expect(s.getState().alerts.some((a) => a.text.includes('les grands ne seront de retour que vers'))).toBe(true);
+    clock.t = moved.returnAt;
+    s.tick();
+    s.endEscape();
+    expect(s.getState().persisted.day.log.slice(-2).map((l) => l.name)).toEqual(['Indiana Jones and the Temple of Peril (les grands)', 'Big Thunder Mountain (les grands)']);
+  });
+
   it('never sends the « grands » on a ride they are too small for', async () => {
     const { s } = await demo({ t: at(11) }, { ...family, bigHeightCm: 120 });
     s.startEscape('dlp-indiana-jones');

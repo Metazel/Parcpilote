@@ -62,7 +62,7 @@ export const MEAL_MODE_LABEL: Readonly<Record<MealMode, string>> = {
 
 export const SERVICE_LABEL: Readonly<Record<FoodService, string>> = { quick: 'sur le pouce', table: 'à table' };
 
-export const POI_LABEL: Readonly<Record<PoiKind, string>> = { toilets: 'Toilettes', food: 'Restauration', water: "Point d'eau", picnic: 'Aire de pique-nique' };
+export const POI_LABEL: Readonly<Record<PoiKind, string>> = { toilets: 'Toilettes', food: 'Restauration', water: "Point d'eau", picnic: 'Aire de pique-nique', rest: 'Banc ou abri', shop: 'Boutique' };
 
 /** Title of a step, with "2e fois" for repeated rides and the meal for meal stops. */
 export function stepTitle(step: PlanStep): string {

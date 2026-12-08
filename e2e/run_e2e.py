@@ -480,7 +480,17 @@ def run_parks(browser: Browser) -> None:
         show.get_by_label("Séance du programme").fill("14:30")
         show.get_by_role("button", name="Ajouter la séance").click()
         show.get_by_role("radiogroup", name="Séance de Le Signe du Triomphe").get_by_role("radio", name="14:30").check()
+        # A place without session (0.22): marked « visite libre », it becomes plannable like a ride.
+        if add.get_attribute("open") is None:
+            add.locator("summary").click()
+        page.get_by_label("Nom", exact=True).fill("Le labyrinthe")
+        page.get_by_role("button", name="Ajouter", exact=True).click()
+        page.get_by_role("group", name="Le labyrinthe").get_by_role("button", name=re.compile("^Visite libre, sans séance")).click()
+        maze = page.get_by_role("group", name="Le labyrinthe")
+        expect(maze).to_contain_text("Visite libre, environ 35 min")
+        set_priority(page, "Le labyrinthe", "Incontournable")
         tab(page, "Plan")
+        expect(page.locator("main")).to_contain_text("Le labyrinthe")
         expect(page.locator("main")).to_contain_text("Le Signe du Triomphe")
         expect(page.locator("main")).to_contain_text("14:30")
         tab(page, "Groupe")
@@ -488,6 +498,14 @@ def run_parks(browser: Browser) -> None:
         page.get_by_label("Fermeture").fill("20:00")
         page.get_by_role("button", name="Enregistrer les horaires").click()
         expect(page.get_by_text("Horaires enregistrés, plan recalculé.")).to_be_visible()
+        # Leaving time and arrival before shows (0.22).
+        page.get_by_label("Heure de départ du parc (facultatif)").fill("03:00")
+        page.get_by_role("button", name="Enregistrer", exact=True).click()
+        expect(page.get_by_label("Heure de départ du parc (facultatif)")).to_have_attribute("aria-invalid", "true")
+        page.get_by_label("Heure de départ du parc (facultatif)").fill("18:30")
+        page.get_by_role("radio", name="Juste à l’heure").check()
+        page.get_by_role("button", name="Enregistrer", exact=True).click()
+        expect(page.get_by_text("Enregistré, plan recalculé.")).to_be_visible()
         problems = []
         for name in ("Ma liste", "Groupe"):
             tab(page, name)

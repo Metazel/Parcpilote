@@ -44,7 +44,11 @@ const AMENITY: Readonly<Record<string, PoiKind>> = {
   ice_cream: 'food',
   food_court: 'food',
   drinking_water: 'water',
+  bench: 'rest',
+  shelter: 'rest',
 };
+/** Shops worth a stop before leaving (souvenirs). */
+const SHOPS = new Set(['gift', 'souvenir', 'toys']);
 /** Seated restaurants vs counters, kiosks and food trucks. */
 const SERVICE: Readonly<Record<string, FoodService>> = { restaurant: 'table', fast_food: 'quick', cafe: 'quick', ice_cream: 'quick', food_court: 'quick' };
 const PICNIC = new Set(['picnic_table', 'picnic_site']);
@@ -56,6 +60,8 @@ function poiOf(tags: Record<string, unknown>): { kind: PoiKind; service: FoodSer
   if (kind) return { kind, service: (amenity && SERVICE[amenity]) || '' };
   const leisure = str(tags.leisure, 40);
   if ((leisure && PICNIC.has(leisure)) || str(tags.tourism, 40) === 'picnic_site') return { kind: 'picnic', service: '' };
+  const shop = str(tags.shop, 40);
+  if (shop && SHOPS.has(shop)) return { kind: 'shop', service: '' };
   return null;
 }
 
@@ -82,6 +88,7 @@ export function overpassQuery(area: Bbox = RESORT_BBOX, sights = false): string 
     `nw["amenity"~"^(${Object.keys(AMENITY).join('|')})$"](${bbox});`,
     `nw["leisure"~"^(${[...PICNIC].join('|')})$"](${bbox});`,
     `nw["tourism"="picnic_site"](${bbox});`,
+    `nw["shop"~"^(${[...SHOPS].join('|')})$"](${bbox});`,
     ...(sights ? [`nw["attraction"]["name"](${bbox});`, `nw["tourism"="attraction"]["name"](${bbox});`, `nw["amenity"="theatre"]["name"](${bbox});`, `nw["amenity"="cinema"]["name"](${bbox});`] : []),
     ');',
     'out geom qt;',
@@ -340,7 +347,8 @@ export function parseCompactOsm(v: unknown, now: number, maxAgeMs: number = OSM_
   const cleanPois: CompactPoi[] = [];
   for (const p of pois) {
     if (!Array.isArray(p) || p.length !== 6) continue;
-    const kind = p[0] === 'toilets' || p[0] === 'food' || p[0] === 'water' || p[0] === 'picnic' ? p[0] : null;
+    // Kinds added later (rest, shop) are skipped by older versions of the app: files stay readable.
+    const kind = p[0] === 'toilets' || p[0] === 'food' || p[0] === 'water' || p[0] === 'picnic' || p[0] === 'rest' || p[0] === 'shop' ? p[0] : null;
     const name = typeof p[1] === 'string' && p[1].length <= MAX_NAME ? p[1] : null;
     const la = num(p[2], -90, 90);
     const lo = num(p[3], -180, 180);

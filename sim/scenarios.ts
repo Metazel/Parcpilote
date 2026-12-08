@@ -201,9 +201,9 @@ function seniors(): Scenario {
   return {
     id: '3-gastronomes-spectacles',
     title: 'Couple gastronome et seniors amateurs de spectacles',
-    persona: '4 adultes dont deux seniors (marchent nettement plus lentement que « tranquille »), aucun enfant. Table réservée à 12:30 pour 1 h 15. Cinq grands spectacles, arrivée 25 min avant pour être bien placés. Boutique en fin de journée. Départ 19:00.',
+    persona: '4 adultes dont deux seniors (marchent nettement plus lentement que « tranquille »), aucun enfant. Table réservée à 12:30 pour 1 h 15. Cinq grands spectacles, arrivée 25 min avant pour être bien placés, et quatre lieux en visite libre (labyrinthe, carillon, clairière, automates). Boutique en fin de journée. Départ 19:00.',
     park: 'Puy du Fou (mode estimé, plan OpenStreetMap réel)',
-    environment: ['Programme du jour importé depuis un texte fictif réécrit (horaires inventés).', 'Chaleur : 34 °C de 14:00 à 18:00 (l’appli ne connaît pas la météo).', 'Séance de 17:15 du Dernier Panache supprimée à 16:30.', 'Attentes estimées par l’appli ; une file corrigée par le groupe.'],
+    environment: ['Programme du jour importé depuis un texte fictif réécrit (horaires inventés).', 'Chaleur : 34 °C de 14:00 à 18:00.', 'Séance de 17:15 du Dernier Panache supprimée à 16:30.', 'Attentes estimées par l’appli ; une file corrigée par le groupe.'],
     day: SIM_DAY,
     arrive: '09:30',
     leaveBy: '19:00',
@@ -254,14 +254,21 @@ function seniors(): Scenario {
       pick('Le Dernier Panache', '17:15');
       const kept = new Set(store.getState().persisted.day.shows.map((x) => x.showId));
       const lost = ['Les Vikings', 'Le Signe du Triomphe', 'Le Bal des Oiseaux Fantômes', 'Mousquetaire de Richelieu', 'Le Dernier Panache'].filter((n) => !kept.has(byName(n)?.id ?? ''));
-      if (lost.length > 0) sim.find('friction', `Séances qui se chevauchent (${lost.join(', ')}) : l’appli en écarte avec « Impossible d’arriver à temps », sans dire avec quoi elles entrent en conflit ni demander laquelle garder.`);
+      if (lost.length > 0) {
+        const named = store.getState().alerts.filter((a) => a.text.includes('chevauche'));
+        if (named.length === 0) sim.find('friction', `Séances écartées (${lost.join(', ')}) sans dire avec quoi elles entrent en conflit.`);
+        else sim.find('succes', `Séances qui se chevauchent : l’appli dit lesquelles et propose de garder l’autre (${named.map((a) => a.text.split(' chevauche')[0]).join(' ; ')}).`);
+      }
       const table = store.getState().pois.find((p) => p.kind === 'food' && p.name === 'Le Relais de Poste');
       if (!table || !store.setMealPick('lunch', table.id, at('12:30'))) sim.find('friction', 'Réservation de table à 12:30 non enregistrée.');
       else sim.log('appli', `Table réservée : ${table.name}, 12:30.`);
-      for (const w of ['Le labyrinthe des animaux', 'Le Grand Carillon']) {
+      // Places without session: the group marks them « visite libre » in Ma liste, then wants them.
+      for (const w of ['Le labyrinthe des animaux', 'Le Grand Carillon', 'La Clairière aux daims', 'Les Automates musiciens']) {
         const p = byName(w);
-        if (p?.kind === 'show') sim.find('friction', `« ${w} » (visite libre, sans séance) est classé spectacle : impossible de l’ajouter au plan sans inventer une séance.`);
-        else if (p) store.setWish(p.id, 'nice');
+        if (p?.kind === 'show' && !store.setFreeVisit(p.id, true)) sim.find('friction', `« ${w} » ne peut pas être marqué visite libre.`);
+        const now = p ? store.getState().catalog.get(p.id) : undefined;
+        if (now?.kind === 'ride') store.setWish(now.id, 'nice');
+        else if (now) sim.find('bug', `« ${w} » marqué visite libre reste un spectacle.`);
       }
     },
     events: [
@@ -270,10 +277,20 @@ function seniors(): Scenario {
         label: 'Le groupe voit 35 min de file à l’entrée du labyrinthe et veut le dire à l’appli.',
         run: ({ store, sim }) => {
           const p = [...store.getState().catalog.values()].find((x) => x.name === 'Le labyrinthe des animaux');
-          if (!p || !store.reportWait(p.id, 35)) sim.find('friction', 'Impossible de corriger l’attente d’un lieu classé spectacle (labyrinthe) : « Signaler une attente » ne vaut que pour les attractions.');
+          if (!p || !store.reportWait(p.id, 35)) sim.find('bug', 'Attente du labyrinthe (visite libre) non corrigeable.');
+          else sim.log('appli', 'Attente du labyrinthe corrigée : 35 min.');
         },
       },
-      { at: '14:00', label: 'Chaleur : 34 °C jusqu’à 18:00.', run: ({ sim }) => sim.find('angle-mort', 'Chaleur : ni zones ombragées, ni bancs, ni rythme ralenti proposés automatiquement.') },
+      {
+        at: '14:00',
+        label: 'Chaleur : 34 °C jusqu’à 18:00. Les seniors veulent s’asseoir.',
+        run: ({ store, sim }) => {
+          const seat = store.nearest('rest', 1)[0];
+          if (seat) sim.find('succes', `« Un besoin ? » → S’asseoir : ${seat.poi.name || 'banc ou abri'} à ${Math.round(seat.min)} min.`);
+          else sim.find('angle-mort', 'S’asseoir : aucun banc ni abri dans la copie OpenStreetMap actuelle du parc (ajoutés à la prochaine copie mensuelle).');
+          sim.find('angle-mort', 'Chaleur : pas de météo dans l’appli (prévue : prochaine version).');
+        },
+      },
       {
         at: '16:30',
         label: 'La séance de 17:15 du Dernier Panache est supprimée.',
@@ -289,8 +306,11 @@ function seniors(): Scenario {
       {
         at: '18:15',
         label: 'Arrêt boutique souvenirs avant la sortie (20 min).',
-        run: async ({ sim }) => {
-          sim.find('angle-mort', 'Boutiques et consigne : pas d’étape « souvenirs » dans le plan ; à faire hors appli.');
+        run: async ({ store, sim }) => {
+          const told = store.getState().alerts.some((a) => a.text.includes('une boutique avant de partir'));
+          if (told) sim.find('succes', 'Boutique proposée par l’appli avant l’heure de départ.');
+          else if (store.nearest('shop', 1).length === 0) sim.find('angle-mort', 'Boutique : aucune dans la copie OpenStreetMap actuelle du parc (ajoutées à la prochaine copie mensuelle).');
+          else sim.find('friction', 'Boutique connue, mais rien proposé avant l’heure de départ.');
           await sim.advance(sim.clock.t + 20 * MINUTE);
         },
       },

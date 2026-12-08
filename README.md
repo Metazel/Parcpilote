@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.21.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.22.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -20,7 +20,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
 | Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
-| Toilettes, eau, faim | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche, et l'itinéraire tracé sur la carte. |
+| Toilettes, eau, faim, s'asseoir, souvenirs | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche (toilettes, eau, restauration, bancs et abris, boutiques), et l'itinéraire tracé sur la carte. Avant l'heure de départ, la boutique la plus proche est proposée. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
 | Les grands veulent une attraction interdite aux petits | Groupe → « Des plus grands peuvent faire certaines attractions sans les petits » et leur taille. Ces attractions restent dans Ma liste (« Escapade des grands ») sans entrer dans le plan du groupe. Maintenant → **« Escapade des grands »** : les attractions possibles avec le temps aller-retour (celles de la liste d'abord, le bon moment signalé quand la famille fait une attraction douce), puis l'heure de retour et le **lieu de rendez-vous** pris dans le plan du groupe ; « Ils sont revenus ! » ajoute un tampon « (les grands) » au carnet. |
@@ -127,7 +127,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 261 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 271 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 73 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
@@ -160,6 +160,21 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 ## Plans servis par le site (0.11.0)
 
 Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s constatés le 05/12/2026). Les données OpenStreetMap de chaque parc sont donc téléchargées une fois par mois par GitHub, contrôlées (structure, taille, attribution, réponse partielle refusée si elle perd plus de la moitié des allées) puis publiées avec le site. Le téléphone les lit sur le site lui-même : plus rapide, sans service tiers pendant la visite, et Overpass ne sert plus qu'en secours. Un parc dont le téléchargement échoue garde sa copie du mois précédent.
+
+## Retours du banc d'essai (0.22.0)
+
+| Constat du banc d'essai | Réponse |
+| --- | --- |
+| La structure du parc retéléchargée toutes les 5 min | Destinations, liste des attractions et horaires gardés en mémoire pour la journée ; seules les attentes sont rafraîchies. |
+| Puy du Fou : labyrinthe, carillon… classés spectacles, 5 h sans rien à faire | Ma liste → **« Visite libre, sans séance »** : le lieu se planifie comme une attraction (durée de visite, attente estimée et corrigeable). |
+| L'appli ne connaît pas l'heure de départ du groupe | Groupe → **« Heure de départ du parc »** : le plan s'arrête avant. |
+| Marge avant un spectacle imposée ; spectacle écarté dès la marge dépassée | Groupe → **« Avant un spectacle »** : « Bien placés » (conseil du parc) ou « Juste à l'heure » (10 min). Si la marge ne tient plus, le spectacle reste au plan tant qu'on y arrive avant le début (« places moins bonnes »). |
+| Séances qui se chevauchent écartées sans explication | L'alerte dit avec quoi la séance entre en conflit, et propose **« Garder … à la place »**. |
+| Escapade : point de rendez-vous périmé, une seule attraction | Le point de rendez-vous suit le plan (alerte « Prévenez-les ») ; **« Ils enchaînent »** jusqu'à 4 attractions ; un rendez-vous avant leur retour est refusé avec l'explication. |
+| Temps mort avant un spectacle du soir | Le temps libre est proposé dès qu'un spectacle ou une table vient en premier, même s'il reste des attractions pour après. |
+| Avant l'ouverture, 15 min annoncées partout | Attente estimée selon la journée type de l'attraction (Disneyland Paris) ou son intensité. |
+| Pic d'attente inhabituel | Sur le billet : « Attente inhabituelle : 90 min au lieu d'environ 40 » à côté de « Plus tard » (Disneyland Paris). |
+| Ni bancs, ni boutiques | Bancs, abris et boutiques de souvenirs lus dans OpenStreetMap (copie mensuelle du site à partir de janvier ; les anciennes versions de l'appli les ignorent). |
 
 ## Banc d'essai (0.21.0)
 

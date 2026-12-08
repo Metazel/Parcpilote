@@ -446,16 +446,40 @@ export interface Opening {
   readonly hours: Readonly<Partial<Record<ParkId, ParkHours>>>;
 }
 
+/**
+ * Answers that change at most once a day (destinations, a park's attractions, its schedule),
+ * kept in memory for the park day: only the live waits are downloaded every few minutes.
+ */
+export class StructureCache {
+  private readonly entries = new Map<string, { readonly day: string; readonly json: unknown }>();
+
+  constructor(private readonly today: () => string) {}
+
+  async json(path: string, load: () => Promise<unknown>): Promise<unknown> {
+    const day = this.today();
+    const hit = this.entries.get(path);
+    if (hit && hit.day === day) return hit.json;
+    const json = await load();
+    this.entries.set(path, { day, json });
+    return json;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
 /** Full live load: destination discovery, then entities, live data and schedule per park. */
-export async function loadLive(fetchFn: FetchFn, def: DestinationDef, seed: ReadonlyMap<string, Place>, now: number): Promise<LiveBundle> {
-  const parks = parseDestinations(await getJson(fetchFn, '/destinations'), def);
+export async function loadLive(fetchFn: FetchFn, def: DestinationDef, seed: ReadonlyMap<string, Place>, now: number, cache?: StructureCache): Promise<LiveBundle> {
+  const daily = (path: string) => (cache ? cache.json(path, () => getJson(fetchFn, path)) : getJson(fetchFn, path));
+  const parks = parseDestinations(await daily('/destinations'), def);
   const perPark = await Promise.all(
     parks.map(async ({ id, park }) => {
       const enc = encodeURIComponent(id);
       const [children, live, schedule] = await Promise.all([
-        getJson(fetchFn, `/entity/${enc}/children`),
+        daily(`/entity/${enc}/children`),
         getJson(fetchFn, `/entity/${enc}/live`),
-        getJson(fetchFn, `/entity/${enc}/schedule`).catch(() => null),
+        daily(`/entity/${enc}/schedule`).catch(() => null),
       ]);
       const hours = parseSchedule(schedule, now);
       const outlook = scheduleOutlook(schedule, now);
