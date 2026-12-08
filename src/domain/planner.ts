@@ -138,6 +138,8 @@ export interface PlanInput {
   readonly previousNextId?: string | undefined;
   /** Ride the user explicitly asked to do next ("Faire maintenant"). */
   readonly forcedNextId?: string | undefined;
+  /** When the group leaves the park (it must be off every ride by then); null: at closing. */
+  readonly leaveAt?: number | null | undefined;
   /** Ride id → busiest typical wait (minutes), when known: estimates waits not posted yet. */
   readonly typicalPeak?: ReadonlyMap<string, number> | undefined;
   /** Pedestrian network distances (OpenStreetMap); straight-line model when absent. */
@@ -417,6 +419,11 @@ class Simulator {
         }
         const rideMin = ride.durationMin + EXIT_MARGIN_MIN;
         let endAt = startAt + rideMin * MINUTE;
+        // The group leaves the park at a set time: a ride must be over by then, not only begun.
+        if (!viaCard && this.input.leaveAt != null && endAt > this.input.leaveAt) {
+          skipped.add(item.key);
+          continue;
+        }
         let others: OthersPlan | null = null;
         if (this.others > 0) {
           // The others queue on arrival, in Single Rider when allowed and worth it.
@@ -646,7 +653,7 @@ function prepare(input: PlanInput): Prepared {
     // Held: the group already left for it; never given up until it is over, nothing planned before.
     const deadline = held ? Math.max(showDeadline, now) : showDeadline;
     // Past the margin wanted but not the start: still worth going, with less margin.
-    if (!held && pick.start - SHOW_MIN_MARGIN_MIN * MINUTE < now) dropped.push({ id: show.id, name: show.name, reason: pick.start <= now ? 'passed' : 'late', with: null });
+    if (!held && pick.start - SHOW_MIN_MARGIN_MIN * MINUTE < now) dropped.push({ id: show.id, name: show.name, reason: pick.start <= now ? 'passed' : 'too-late', with: null });
     else anchors.push({ type: 'show', key: `show:${show.id}`, show, start: pick.start, deadline, showDeadline, held });
   }
   for (const booking of input.paBookings) {
@@ -860,22 +867,7 @@ function toPlan(input: PlanInput, prep: Prepared, res: SimResult): Plan {
     if (n === 0) unplanned.push({ id, reason: 'time' });
     else if (missing > 0) unplanned.push({ id, reason: 'repeat' });
   }
-  const dropped = [...prep.dropped];
-  // Anchors that the best plan still cannot honour are reported, not silently kept.
-  if (!res.feasible) {
-    let prevTimed: PlanStep | null = null;
-    for (const s of res.steps) {
-      const timed = s.kind === 'show' || s.kind === 'pa' || (s.kind === 'meal' && s.meal?.reservationAt != null);
-      if (!timed) continue;
-      // A show reached a few minutes before it starts is kept, with less margin.
-      const late = s.kind === 'show' ? s.arriveAt > s.startAt - SHOW_MIN_MARGIN_MIN * MINUTE : s.latestDepartAt !== null && s.departAt > s.latestDepartAt;
-      if (late) {
-        // Overlap: the previous fixed step still runs when the group should leave for this one.
-        const clash = prevTimed && s.latestDepartAt !== null && prevTimed.endAt > s.latestDepartAt ? prevTimed : null;
-        dropped.push({ id: s.targetId, name: s.name, reason: clash ? 'overlap' : 'late', with: clash ? { id: clash.targetId, name: clash.name, start: clash.startAt } : null });
-      } else prevTimed = s;
-    }
-  }
+  const dropped = [...prep.dropped, ...missedAnchors(res).map((m) => m.dropped)];
   const mustPlanned = new Set<string>();
   for (const s of res.steps) if ((s.kind === 'ride' || s.kind === 'pa') && input.wishes.get(s.targetId) === 'must') mustPlanned.add(s.targetId);
   for (const b of input.paBookings) if (input.wishes.get(b.attractionId) === 'must' && planned.has(b.attractionId)) mustPlanned.add(b.attractionId);
@@ -911,10 +903,48 @@ export function evaluateOrder(input: PlanInput, rideIds: readonly string[]): Pla
 }
 
 /** Computes the day plan from the current state. */
+/** Fixed steps (shows, Premier Access, booked tables) the plan cannot honour, with why. */
+function missedAnchors(res: SimResult): Array<{ readonly key: string; readonly dropped: DroppedAnchor }> {
+  if (res.feasible) return [];
+  const out: Array<{ key: string; dropped: DroppedAnchor }> = [];
+  let prevTimed: PlanStep | null = null;
+  for (const s of res.steps) {
+    const timed = s.kind === 'show' || s.kind === 'pa' || (s.kind === 'meal' && s.meal?.reservationAt != null);
+    if (!timed) continue;
+    // A show reached a few minutes before it starts is kept, with less margin.
+    const late = s.kind === 'show' ? s.arriveAt > s.startAt - SHOW_MIN_MARGIN_MIN * MINUTE : s.latestDepartAt !== null && s.departAt > s.latestDepartAt;
+    if (late) {
+      // Overlap: the previous fixed step still runs when the group should leave for this one.
+      const clash = prevTimed && s.latestDepartAt !== null && prevTimed.endAt > s.latestDepartAt ? prevTimed : null;
+      const key = s.kind === 'meal' ? `meal:${s.meal!.slot}` : `${s.kind}:${s.targetId}`;
+      out.push({ key, dropped: { id: s.targetId, name: s.name, reason: clash ? 'overlap' : 'late', with: clash ? { id: clash.targetId, name: clash.name, start: clash.startAt } : null } });
+    } else prevTimed = s;
+  }
+  return out;
+}
+
+/**
+ * A plan that cannot honour a fixed step is solved again without it, so that the steps shown
+ * never lead the group to a show it would reach too late (the step is reported as dropped).
+ */
+function settle(input: PlanInput, prep: Prepared, res: SimResult, again: (p: Prepared) => SimResult): Plan {
+  let current = prep;
+  let result = res;
+  // One at a time: a late step makes the following ones late too, and may be all that is wrong.
+  for (let k = 0; k < prep.anchors.length; k++) {
+    // A booked table stays in the plan even when late (the restaurant may still seat the group).
+    const first = missedAnchors(result).find((m) => !m.key.startsWith('meal:'));
+    if (!first) break;
+    current = { ...current, anchors: current.anchors.filter((a) => a.key !== first.key), dropped: [...current.dropped, first.dropped] };
+    result = again(current);
+  }
+  return toPlan(input, current, result);
+}
+
 export function computePlan(input: PlanInput): Plan {
   const prep = prepare(input);
   const forcedId = input.forcedNextId;
-  if (forcedId && prep.candidates.some((c) => c.ride.id === forcedId)) return toPlan(input, prep, solve(input, prep, forcedId, true));
+  if (forcedId && prep.candidates.some((c) => c.ride.id === forcedId)) return settle(input, prep, solve(input, prep, forcedId, true), (p) => solve(input, p, forcedId, true));
   const best = solve(input, prep);
 
   // Stability: keep the previous next ride unless switching saves enough.
@@ -926,5 +956,5 @@ export function computePlan(input: PlanInput): Plan {
       return toPlan(input, prep, kept);
     }
   }
-  return toPlan(input, prep, best);
+  return settle(input, prep, best, (p) => solve(input, p));
 }

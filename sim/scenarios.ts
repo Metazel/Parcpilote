@@ -1,5 +1,5 @@
 import { parseProgramme } from '../src/data/programme';
-import { MINUTE, parkWallTime } from '../src/domain/time';
+import { MINUTE, formatHM, parkWallTime } from '../src/domain/time';
 import { DEFAULT_PROFILE } from '../src/state/storage';
 import type { Ctx, Scenario } from './engine';
 import { SyntheticDlp, osmOnlyFetch, withSky } from './feed';
@@ -88,12 +88,19 @@ function familySplit(): Scenario {
         at: '14:05',
         label: 'Ils veulent enchaîner un second grand huit, puis retrouver la famille à 15:30.',
         run: ({ sim, store, at }) => {
+          store.startEscape('dlp-big-thunder');
           const esc = store.getState().persisted.day.escape;
-          if (esc) sim.find('angle-mort', 'Escapade : une seule attraction à la fois ; enchaîner deux grands huit avant le rendez-vous n’est pas prévu.');
-          if (esc && esc.returnAt > at('15:30')) sim.find('friction', `Rendez-vous à 15:30 accepté sans avertir que l’escapade en cours annonce un retour à ${new Date(esc.returnAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}.`);
+          if (esc && esc.before.length === 1) sim.find('succes', `Escapade : second grand huit enchaîné (${esc.before[0]!.name}, puis ${esc.name}), retour annoncé à ${formatHM(esc.returnAt)}.`);
+          else sim.find('friction', 'Escapade : impossible d’enchaîner un second grand huit.');
           const place = store.placeChoices().find((c) => c.place.id === 'dlp-lancelot') ?? store.placeChoices()[0];
-          if (place && store.setMeeting({ place: place.place, at: at('15:30'), minutes: 5, with: 'les grands' })) sim.log('appli', `Rendez-vous fixé à 15:30 : ${place.place.label}.`);
-          else sim.find('friction', 'Rendez-vous à 15:30 refusé.');
+          if (!place) return;
+          if (store.setMeeting({ place: place.place, at: at('15:30'), minutes: 5, with: 'les grands' })) sim.log('appli', `Rendez-vous fixé à 15:30 : ${place.place.label}.`);
+          else if (esc) {
+            // Refused (the « grands » are not back by then): the family sets it just after their return.
+            const later = Math.ceil((esc.returnAt + 5 * MINUTE) / (5 * MINUTE)) * 5 * MINUTE;
+            sim.find('succes', `Rendez-vous de 15:30 refusé : l’appli rappelle que les grands ne seront de retour que vers ${formatHM(esc.returnAt)}.`);
+            if (store.setMeeting({ place: place.place, at: later, minutes: 5, with: 'les grands' })) sim.log('appli', `Rendez-vous fixé à ${formatHM(later)} : ${place.place.label}.`);
+          }
         },
       },
       {

@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.23.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.24.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -129,7 +129,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 277 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 279 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 74 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
@@ -186,7 +186,10 @@ Tester l'application sans visiteurs ni parc ouvert : `npm run sim` joue des jour
 - **Personas** (`sim/scenarios.ts`) : composition, rythme réel de marche (plus lent ou plus rapide que le rythme déclaré), durée réelle des repas, marge voulue avant un spectacle, envies, imprévus (besoin pressant, pause, escapade, rendez-vous, météo, boutique…).
 - **Déroulé** (`sim/engine.ts`) : le groupe suit la prochaine étape de l'appli, marche, fait la vraie file (qui peut tomber en panne pendant qu'il y est), mange, regarde, coche « Fait » ; les imprévus surviennent à leur heure, y compris en pleine file.
 - **Contrôles** : invariants qui font échouer la CI (marche plus rapide qu'un adulte pressé en ligne droite, attraction trop grande pour le plus petit, spectacle ou table manqués, rendez-vous raté, pique-nique sans trajet) ; frictions et angles morts relevés dans le rapport sans bloquer.
-- Trois journées livrées : famille de trois générations qui se scinde, ados accros aux sensations, gastronomes et seniors au Puy du Fou. Lancé à chaque PR dans le job « Vérifier ».
+- Trois journées détaillées : famille de trois générations qui se scinde, ados accros aux sensations, gastronomes et seniors au Puy du Fou.
+- **Panorama des parcs (0.24.0)** : la même journée de famille dans les 11 autres parcs (`sim/panorama.ts`). Chaque parc est servi comme par ThemeParks.wiki à partir de **sa propre copie OpenStreetMap** (`sim/parks.ts` : attractions et spectacles nommés à leur vraie place, restaurants ; attentes selon une journée type par genre d'attraction, rien de repris du site des parcs) ; Spirou en mode estimé (séances saisies, attente corrigée). Imprévus : panne d'un incontournable, attente doublée, averse, envie pressante en pleine file. Synthèse comparée dans `sim/rapports/0-panorama.md`.
+- Invariants de frugalité : liste des attractions téléchargée une fois par jour, pas de requêtes inutiles répétées.
+- 14 journées en environ 12 s, lancées à chaque PR dans le job « Vérifier ».
 
 ## Limites connues
 

@@ -1,23 +1,37 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { Sim } from './engine';
+import { afterAll, describe, expect, it } from 'vitest';
+import { type Outcome, Sim } from './engine';
+import { PANORAMA, panoramaReport } from './panorama';
 import { report } from './report';
 import { SCENARIOS } from './scenarios';
 
 /**
  * Banc d'essai : each scenario plays a whole park day in accelerated time against the real app
  * code, writes its QA report to `sim/rapports/`, and fails only on invariant violations (bugs):
- * frictions and blind spots are findings for the product, not test failures.
+ * frictions and blind spots are findings for the product, not test failures. The panorama plays
+ * the same family day in every other park and sums them up in `0-panorama.md`.
  */
+const panorama: Outcome[] = [];
+
+function play(make: () => ReturnType<(typeof SCENARIOS)[number]>, keep?: Outcome[]) {
+  const sc = make();
+  it(sc.title, async () => {
+    const outcome = await new Sim(sc).run();
+    keep?.push(outcome);
+    mkdirSync(new URL('./rapports/', import.meta.url), { recursive: true });
+    writeFileSync(new URL(`./rapports/${sc.id}.md`, import.meta.url), report(outcome));
+    const bugs = outcome.findings.filter((f) => f.severity === 'bug').map((f) => f.text);
+    expect(bugs, `${sc.title} : invariants violés`).toEqual([]);
+  }, 60_000);
+}
+
 describe('banc d’essai : journées simulées', () => {
-  for (const make of SCENARIOS) {
-    const sc = make();
-    it(sc.title, async () => {
-      const outcome = await new Sim(sc).run();
-      mkdirSync(new URL('./rapports/', import.meta.url), { recursive: true });
-      writeFileSync(new URL(`./rapports/${sc.id}.md`, import.meta.url), report(outcome));
-      const bugs = outcome.findings.filter((f) => f.severity === 'bug').map((f) => f.text);
-      expect(bugs, `${sc.title} : invariants violés`).toEqual([]);
-    }, 60_000);
-  }
+  for (const make of SCENARIOS) play(make);
+});
+
+describe('banc d’essai : panorama des parcs', () => {
+  for (const make of PANORAMA) play(make, panorama);
+  afterAll(() => {
+    if (panorama.length > 0) writeFileSync(new URL('./rapports/0-panorama.md', import.meta.url), panoramaReport(panorama));
+  });
 });
