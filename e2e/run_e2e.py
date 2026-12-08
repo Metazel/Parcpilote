@@ -59,9 +59,26 @@ def shot(page: Page, name: str) -> None:
 SITE_OSM = re.compile(r".*/osm/[a-z0-9-]+\.json(\?.*)?$")
 
 
-def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
+def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) -> str:
+    """An Open-Meteo answer: dry, or rain starting `rain_from_min` minutes after `now` for 45 min."""
+    t0 = int(now.timestamp()) // 900 * 900
+    quarters = [t0 + (i - 1) * 900 for i in range(13)]
+    wet = [rain_from_min is not None and t0 + rain_from_min * 60 <= t < t0 + (rain_from_min + 45) * 60 for t in quarters]
+    return json.dumps({
+        "current": {"time": t0, "interval": 900, "temperature_2m": feels - 0.5, "apparent_temperature": feels, "precipitation": 0},
+        "minutely_15": {"time": quarters, "precipitation": [1.1 if w else 0 for w in wet]},
+        "hourly": {"time": [t0 + h * 3600 for h in range(8)], "apparent_temperature": [feels] * 8},
+    })
+
+
+def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, meteo: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
+    # Park weather (Open-Meteo): offline unless a scenario provides an answer.
+    if meteo is None:
+        ctx.route("https://api.open-meteo.com/**", lambda route: route.abort("internetdisconnected"))
+    else:
+        ctx.route("https://api.open-meteo.com/**", lambda route: route.fulfill(status=200, body=meteo, content_type="application/json", headers={"access-control-allow-origin": "*"}))
     # Copies of the OpenStreetMap data served by the site: absent unless a scenario provides one,
     # so that the other scenarios keep using the simulated Overpass answer.
     if site_osm is None:
@@ -83,7 +100,7 @@ def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, til
     page = ctx.new_page()
     page.clock.set_fixed_time(DAY_10H)
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-    page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "themeparks.wiki" not in m.text and "ERR_INTERNET_DISCONNECTED" not in m.text and "openstreetmap" not in m.text else None)
+    page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "themeparks.wiki" not in m.text and "ERR_INTERNET_DISCONNECTED" not in m.text and "openstreetmap" not in m.text and "open-meteo" not in m.text else None)
     page.on("dialog", lambda d: (errors.append(f"unexpected dialog: {d.message}"), d.dismiss()))
     return ctx, page, errors
 
@@ -394,7 +411,7 @@ def run_security(browser: Browser) -> None:
     @scenario("Sécurité : CSP stricte présente (script-src 'self', pas d'inline)")
     def csp():
         content = page.locator("meta[http-equiv='Content-Security-Policy']").get_attribute("content") or ""
-        assert "script-src 'self'" in content and "unsafe-inline" not in content and "connect-src 'self' https://api.themeparks.wiki" in content, content
+        assert "script-src 'self'" in content and "unsafe-inline" not in content and "connect-src 'self' https://api.themeparks.wiki https://overpass-api.de https://api.open-meteo.com;" in content, content
         blocked = page.evaluate(
             """() => new Promise((resolve) => {
                 document.addEventListener('securitypolicyviolation', () => resolve(true), { once: true });
@@ -585,6 +602,26 @@ def run_live(browser: Browser) -> None:
         shot(page, "08-direct")
 
     live()
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, live_mock=True, meteo=meteo_body(DAY_10H, 30), bypass_csp=True)
+
+    @scenario("Météo du parc : pluie annoncée, attractions couvertes, source citée (RGAA)")
+    def weather():
+        onboard(page, child_cm=None, budget=0)
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        tab(page, "Maintenant")
+        panel = page.get_by_role("region", name="Météo du parc")
+        expect(panel).to_contain_text(re.compile(r"Pluie dans \d+ min \(vers \d\d:\d\d\), pendant environ \d+ min\."))
+        expect(panel.get_by_role("link", name=re.compile("Open-Meteo.com"))).to_have_attribute("href", "https://open-meteo.com/")
+        expect(page.get_by_role("region", name="Alertes")).to_contain_text("Pluie dans")
+        page.add_script_tag(content=Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text())
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, problems
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    weather()
     ctx.close()
 
     ctx, page, errors = new_page(browser, live_mock=True)

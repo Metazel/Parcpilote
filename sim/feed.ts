@@ -193,3 +193,31 @@ export function osmOnlyFetch(day: number): FetchFn {
     return { ok: true, status: 200, json: async () => ({ ...data, fetchedAt: day - 24 * 60 * MINUTE }) };
   };
 }
+
+/** The sky of a simulated day: showers (from, to) and hot hours (from, to, felt °C). */
+export interface SkySpec {
+  readonly rain: ReadonlyArray<readonly [number, number]>;
+  readonly hot?: readonly [number, number, number];
+}
+
+/**
+ * Answers the app's weather requests the way Open-Meteo does (15-minute rain amounts, current
+ * and hourly felt temperature), from the scenario's sky; everything else goes to `inner`.
+ */
+export function withSky(inner: FetchFn, clock: { readonly t: number }, sky: SkySpec, requests?: Map<string, number>): FetchFn {
+  const wet = (t: number) => sky.rain.some(([a, b]) => t + 15 * MINUTE > a && t < b);
+  const feels = (t: number) => (sky.hot && t >= sky.hot[0] && t < sky.hot[1] ? sky.hot[2] : 22);
+  return async (url, init) => {
+    if (!url.startsWith('https://api.open-meteo.com/')) return inner(url, init);
+    requests?.set('meteo', (requests.get('meteo') ?? 0) + 1);
+    const q0 = Math.floor(clock.t / (15 * MINUTE)) * 15 * MINUTE;
+    const quarters = Array.from({ length: 13 }, (_, i) => q0 + (i - 1) * 15 * MINUTE);
+    const hours = Array.from({ length: 8 }, (_, i) => Math.floor(clock.t / (60 * MINUTE)) * 60 * MINUTE + i * 60 * MINUTE);
+    const body = {
+      current: { time: q0 / 1000, interval: 900, temperature_2m: feels(clock.t) - 1, apparent_temperature: feels(clock.t), precipitation: wet(q0) ? 0.8 : 0 },
+      minutely_15: { time: quarters.map((t) => t / 1000), precipitation: quarters.map((t) => (wet(t) ? 0.8 : 0)) },
+      hourly: { time: hours.map((t) => t / 1000), apparent_temperature: hours.map(feels) },
+    };
+    return { ok: true, status: 200, json: async () => body };
+  };
+}

@@ -9,7 +9,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 - **Environnement simulé** :
   - Affluence forte : attentes de pointe ×1,4 (samedi d’été).
   - Panne de Pirates of the Caribbean de 14:00 à 15:15.
-  - Averse de 20 min vers 15:00 et chaleur l’après-midi (l’appli ne connaît pas la météo).
+  - Averse de 20 min à 15:00, servie par une météo synthétique au format Open-Meteo.
   - Attente réelle = attente affichée ±20 %.
 
 ## Bilan chiffré
@@ -25,7 +25,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | Changements de parc / de land | 0 / 4 |
 | Plans recalculés | 11 |
 | Premier Access acheté | 0 € |
-| Requêtes au flux | destinations 1, children 2, live 38, schedule 2, osm 1 |
+| Requêtes au flux | destinations 1, children 2, live 38, schedule 2, osm 1, meteo 17 |
 
 ## Journée en accéléré
 
@@ -50,6 +50,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 14:05 | Appli | Alerte : Escapade : le plan a changé, les grands vous retrouveront à Rendez-vous avec « les grands » : Le Carrousel de Lancelot vers 15:22. Prévenez-les. |
 | 14:14 | Étape | Phantom Manor (attente 51 min (annoncé 45)) : 13:17 → 14:14, 9 min à pied. |
 | 14:14 | Appli | Alerte : Escapade : le plan a changé, les grands vous retrouveront à "it's a small world" vers 15:23. Prévenez-les. |
+| 14:14 | Appli | Alerte : Pluie dans 46 min (vers 15:00), pendant environ 30 min. À l’abri près d’ici : Les Voyages de Pinocchio (35 min d’attente). |
 | 15:00 | Imprévu | Averse de 20 minutes. |
 | 15:20 | Appli | Alerte : Pirates of the Caribbean a rouvert. |
 | 15:20 | Appli | Alerte : Partez vers Rendez-vous avec « les grands » : Le Carrousel de Lancelot au plus tard à 15:12. |
@@ -68,6 +69,8 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 
 ### Succès
 
+- 15:00 · Averse annoncée à l’avance : « Pluie dans 46 min (vers 15:00), pendant environ 30 min. À l’abri près d’ici : Les Voyages de Pinocchio (35 min d’attente). »
+- 15:00 · Pendant l’averse, l’appli propose 3 attractions couvertes (Phantom Manor, Mickey's PhilharMagic, Blanche-Neige et les Sept Nains).
 - 15:20 · Rendez-vous tenu : arrivée 15:25 pour 15:30.
 - 15:35 · Escapade tenue : retour à 15:27 pour 15:19 annoncé.
 
@@ -84,4 +87,3 @@ _Aucun._
 ### Angles morts
 
 - 14:05 · Escapade : une seule attraction à la fois ; enchaîner deux grands huit avant le rendez-vous n’est pas prévu.
-- 15:00 · Météo : l’appli ne propose pas d’attractions couvertes ni d’abri pendant une averse.

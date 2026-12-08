@@ -1,6 +1,6 @@
 import { seedCatalog } from '../data/catalog';
 import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
-import { refLayer } from '../data/rideRef';
+import { isCovered, refLayer } from '../data/rideRef';
 import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
 import { MAX_GROUPS, MEET_MAX_DURATION, MEET_MIN_DURATION, PLACE_LABEL_MAX, cleanGroupName, cleanLabel, type GroupStatus, type Meeting, type MeetingProposal, type SharedPlace } from '../data/groups';
 import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
@@ -22,6 +22,7 @@ import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../dom
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkHours, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
 import { typicalWait, updateCorrection } from '../domain/waits';
+import { type Weather, WEATHER_MAX_AGE_MS, WEATHER_REFRESH_MS, fetchWeather, weatherNews } from '../data/weather';
 import type { PlannerClient } from './planner';
 import type { CompactSight } from '../domain/walkGraph';
 import {
@@ -110,6 +111,8 @@ export interface AppState {
   readonly alerts: readonly Alert[];
   readonly forcedNextId: string | null;
   readonly gps: Position | null;
+  /** Weather at the park (Open-Meteo), or null: not fetched, demo day, or too old. */
+  readonly weather: Weather | null;
   readonly gpsAccuracyM: number | null;
   /** OpenStreetMap footways and service points. */
   readonly osm: { readonly status: 'loading' | 'ok' | 'unavailable'; readonly fetchedAt: number | null };
@@ -262,6 +265,8 @@ export class AppStore {
   /** Destination whose OpenStreetMap data is loaded. */
   private osmDest = '';
   private readonly firedAlerts = new Set<string>();
+  private weatherLoading = false;
+  private nextWeatherAt = 0;
   /** Daily feed answers (attraction lists, schedules): downloaded once per park day. */
   private readonly structure = new StructureCache(() => parkDateKey(this.deps.realNow()));
   private officialRestaurants: ReadonlyArray<{ park: ParkId; id: string; name: string; lat: number; lon: number }> = [];
@@ -302,6 +307,7 @@ export class AppStore {
       pendingShare: null,
       pendingMeeting: null,
       pendingPark: null,
+      weather: null,
       celebration: null,
     };
     this.visitorFacts = loadVisitorFacts(deps.storage);
@@ -387,6 +393,7 @@ export class AppStore {
       this.persist({ day: emptyDay(now) });
     }
     this.set({ now });
+    void this.refreshWeather();
     if (this.osmRetryAt !== null && this.deps.realNow() >= this.osmRetryAt && !this.osmLoading) {
       this.osmRetryAt = null;
       void this.loadOsm();
@@ -409,6 +416,58 @@ export class AppStore {
     } else if (now - this.lastPlanAt >= MINUTE) {
       this.recompute();
     }
+  }
+
+  /**
+   * Park weather every 15 minutes while the park is open (and the hour before): never on a
+   * demo day (the real sky would not match it), never before the group is described.
+   */
+  private async refreshWeather(): Promise<void> {
+    const real = this.deps.realNow();
+    const w = this.state.weather;
+    if (w && real - w.fetchedAt > WEATHER_MAX_AGE_MS) this.set({ weather: null });
+    const fetchFn = this.deps.fetchFn;
+    const at = this.def.center ?? this.state.resort.parks[0]?.entrance ?? null;
+    if (!fetchFn || !at || this.weatherLoading || real < this.nextWeatherAt) return;
+    if (this.state.persisted.profile === null || this.state.data.mode === 'demo' || this.state.data.mode === 'unavailable') return;
+    const hours = Object.values(this.state.snapshot?.hours ?? {});
+    if (hours.length > 0 && !hours.some((h) => real >= h.open - 60 * MINUTE && real < h.close)) return;
+    this.weatherLoading = true;
+    this.nextWeatherAt = real + WEATHER_REFRESH_MS;
+    const dest = this.def.id;
+    try {
+      const next = await fetchWeather(fetchFn, at, real);
+      if (next && dest === this.def.id) {
+        this.set({ weather: next });
+        this.weatherAlert(next);
+      }
+    } finally {
+      this.weatherLoading = false;
+    }
+  }
+
+  /** Rain coming soon: said once, with where to stay dry. */
+  private weatherAlert(w: Weather): void {
+    const now = this.state.now;
+    if (w.rainStartsAt === null || w.rainStartsAt - now > 60 * MINUTE) return;
+    const covered = this.coveredNearby(1)[0];
+    const tip = covered ? ` À l’abri près d’ici : ${covered.ride.name} (${covered.waitMin} min d’attente).` : '';
+    this.pushAlert(`rain:${Math.floor(w.rainStartsAt / (30 * MINUTE))}`, 'info', `${weatherNews(w, now, formatHM) ?? ''}${tip}`);
+  }
+
+  /** Covered rides (dark rides, films) open now, nearest first: where to wait out a shower. */
+  coveredNearby(count = 3): Array<{ readonly ride: Attraction; readonly walkMin: number; readonly waitMin: number }> {
+    const { catalog, snapshot, persisted } = this.state;
+    const profile = persisted.profile;
+    const out: Array<{ ride: Attraction; walkMin: number; waitMin: number }> = [];
+    for (const place of catalog.values()) {
+      if (place.kind !== 'ride' || (profile && !heightAllowed(place, profile))) continue;
+      if (!isCovered(place, factsOf(place)?.type)) continue;
+      const live = snapshot?.attractions[place.id];
+      if (!live || live.status !== 'OPERATING' || live.standby === null) continue;
+      out.push({ ride: place, walkMin: Math.round(this.walkMinutesTo(place)), waitMin: live.standby });
+    }
+    return out.sort((a, b) => a.walkMin + a.waitMin - (b.walkMin + b.waitMin)).slice(0, count);
   }
 
   /** Manual data moves with the visitor's entries and the clock (5-minute steps). */
@@ -1649,6 +1708,7 @@ export class AppStore {
     this.osmFailures = 0;
     this.liveFailures = 0;
     this.nextLiveAttempt = 0;
+    this.nextWeatherAt = 0;
     this.lastManualKey = '';
     this.persist({
       settings: { ...persisted.settings, destination: next.id, source: next.features.demo ? persisted.settings.source : 'auto' },
@@ -1665,6 +1725,7 @@ export class AppStore {
       catalog: AppStore.initialCatalog(next, this.state.persisted),
       snapshot: null,
       plan: null,
+      weather: null,
       planPending: false,
       advice: null,
       alerts: [],

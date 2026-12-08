@@ -11,6 +11,7 @@ import { GroupsPanel } from '../components/Groups';
 import { MEET_ID } from '../../state/store';
 import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
+import { HOT_C, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
 
 interface Props {
   readonly go: (tab: Tab) => void;
@@ -259,6 +260,77 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
         )}
       </div>
       </div>
+    </section>
+  );
+}
+
+/** Park weather: rain coming or under way (with where to stay dry), heat (with water). */
+function WeatherPanel({ go }: { go: (tab: Tab) => void }) {
+  const store = useStore();
+  const { weather, now } = useAppState();
+  if (!weather) return null;
+  const news = weatherNews(weather, now, formatHM);
+  const wet = weather.rainingNow || (weather.rainStartsAt !== null && weather.rainStartsAt - now <= 60 * MINUTE);
+  const hot = !wet && weather.maxFeelsC !== null && weather.maxFeelsC >= HOT_C;
+  const covered = wet ? store.coveredNearby(3) : [];
+  const water = hot ? store.nearest('water', 1)[0] : undefined;
+  return (
+    <section class="panel weather" aria-labelledby="weather-title">
+      <h2 id="weather-title">Météo du parc</h2>
+      <p>
+        {news ?? 'Pas de pluie prévue dans les trois heures.'}
+        {weather.tempC !== null && (
+          <span class="muted num">
+            {' '}
+            {Math.round(weather.tempC)} °C{weather.feelsC !== null && Math.round(weather.feelsC) !== Math.round(weather.tempC) ? `, ressenti ${Math.round(weather.feelsC)} °C` : ''}.
+          </span>
+        )}
+      </p>
+      {wet &&
+        (covered.length > 0 ? (
+          <ul class="waits nearby" aria-label="À l’abri près d’ici">
+            {covered.map((c) => (
+              <li key={c.ride.id}>
+                <span>
+                  <span class="nearby-name">{c.ride.name}</span>
+                  <span class="muted num">
+                    {' '}
+                    {minutes(c.walkMin)} à pied, {minutes(c.waitMin)} d’attente
+                  </span>
+                </span>
+                <button class="btn btn-small" type="button" aria-label={`On y va : ${c.ride.name}`} onClick={() => store.fillWith(c.ride.id)}>
+                  On y va
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="hint">Pour s’abriter : « Un besoin ? » → S’asseoir montre les abris connus.</p>
+        ))}
+      {hot && (
+        <p class="hint">
+          Buvez souvent et faites des pauses à l’ombre.
+          {water && (
+            <>
+              {' '}
+              Point d’eau le plus proche : {water.poi.name}, {minutes(Math.max(1, Math.round(water.min)))} à pied.{' '}
+              <button
+                type="button"
+                class="btn btn-quiet btn-small"
+                onClick={() => {
+                  store.setMapFocus(water.poi.id);
+                  go('map');
+                }}
+              >
+                Itinéraire<span class="visually-hidden"> vers {water.poi.name}</span>
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      <p class="footer-note">
+        Données météo : <ExternalLink href={WEATHER_CREDIT_URL}>Open-Meteo.com</ExternalLink> (licence CC BY 4.0), prévisions indicatives.
+      </p>
     </section>
   );
 }
@@ -610,6 +682,7 @@ export function NowScreen({ go, report }: Props) {
       </div>
 
       <div class="now-side">
+      <WeatherPanel go={go} />
       <NeedPanel go={go} />
       <EscapePanel />
       <GroupsPanel go={go} />
