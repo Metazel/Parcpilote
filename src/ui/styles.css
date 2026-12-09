@@ -3359,3 +3359,123 @@ textarea {
   font-weight: 700;
   padding: 0 4px;
 }
+
+/* ---- weather picture (WeatherGlyph) ---------------------------------------------- */
+
+.wx {
+  flex: none;
+  display: block;
+}
+.wx-disc {
+  fill: #cfe6ff;
+}
+.wx-cloudy .wx-disc,
+.wx-fog .wx-disc {
+  fill: #dfe4ee;
+}
+.wx-rain .wx-disc,
+.wx-drizzle .wx-disc,
+.wx-snow .wx-disc {
+  fill: #c3d0e2;
+}
+.wx-storm .wx-disc {
+  fill: #9eabc2;
+}
+.wx-night .wx-disc {
+  fill: #2b3566;
+}
+.wx-sun circle {
+  fill: #f2b10f;
+}
+.wx-sun line {
+  stroke: #e39a00;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.wx-moon {
+  fill: #f5e9b8;
+}
+.wx-cloud {
+  fill: #ffffff;
+  stroke: #8d98ad;
+  stroke-width: 1.5;
+}
+.wx-cloud-dark {
+  fill: #7d8aa3;
+  stroke: #55617a;
+}
+.wx-drop {
+  stroke: #1d63c4;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.wx-flake {
+  fill: #ffffff;
+  stroke: #5f7290;
+  stroke-width: 1;
+}
+.wx-fog line {
+  stroke: #7d8aa3;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.wx-bolt {
+  fill: #f2b10f;
+  stroke: #8a4b00;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.weather-now {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.weather-now p {
+  margin: 0;
+}
+.weather-sky {
+  font-weight: 700;
+}
+.weather-hours {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.weather-hours li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drops and flakes fall four times when the picture appears (under 5 s), then rest. */
+@media (prefers-reduced-motion: no-preference) {
+  .wx-drop,
+  .wx-flake {
+    animation: wx-fall 1.1s ease-in 4;
+  }
+  .wx-d1 {
+    animation-delay: 0.25s;
+  }
+  .wx-d2 {
+    animation-delay: 0.5s;
+  }
+  @keyframes wx-fall {
+    from {
+      transform: translateY(-5px);
+      opacity: 0.2;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { RAIN_MM, parseWeather, weatherNews, weatherUrl } from '../src/data/weather';
+import { RAIN_MM, parseWeather, skyOf, weatherNews, weatherUrl } from '../src/data/weather';
 import { formatHM } from '../src/domain/time';
 import { DEFAULT_PROFILE } from '../src/state/storage';
 import { AppStore } from '../src/state/store';
@@ -12,7 +12,7 @@ function answer(from: number, rain: Array<number | null>, current: Record<string
     longitude: 2.78,
     current: { time: from / 1000, interval: 900, ...current },
     minutely_15: { time: rain.map((_, i) => (from + i * 15 * MINUTE) / 1000), precipitation: rain },
-    hourly: { time: hourly.map((_, i) => (from + i * 60 * MINUTE) / 1000), apparent_temperature: hourly },
+    hourly: { time: hourly.map((_, i) => (from + i * 60 * MINUTE) / 1000), apparent_temperature: hourly, weather_code: hourly.map((_, i) => [3, 61, 0, 95][i % 4]) },
   };
 }
 
@@ -47,6 +47,26 @@ describe('park weather (Open-Meteo)', () => {
     const now = at(14);
     expect(weatherNews(parseWeather(answer(at(14), [0, 0, 0], undefined, [31.6, 33.2]), now)!, now, formatHM)).toBe('Chaleur : jusqu’à 33 °C ressentis dans les prochaines heures.');
     expect(weatherNews(parseWeather(answer(at(14), [0, 0, 0]), now)!, now, formatHM)).toBeNull();
+  });
+
+  it('turns the weather code into a sky for the picture, rain now taking precedence', () => {
+    expect([0, 1, 2, 3, 45, 53, 63, 81, 73, 86, 96, 99].map(skyOf)).toEqual(['clear', 'partly', 'partly', 'cloudy', 'fog', 'drizzle', 'rain', 'rain', 'snow', 'snow', 'storm', 'storm']);
+    expect([4, 100, -1, '3', null].map(skyOf)).toEqual([null, null, null, null, null]);
+    const now = at(15, 5);
+    const sunny = parseWeather(answer(at(15), [0, 0, 0], { temperature_2m: 25, apparent_temperature: 26, precipitation: 0, weather_code: 0, is_day: 1 }, [25, 26, 27, 27]), now)!;
+    expect(sunny.sky).toBe('clear');
+    expect(sunny.night).toBe(false);
+    // Hours after now only, three at most, each with its own sky.
+    expect(sunny.hours.map((h) => [h.at, h.sky])).toEqual([
+      [at(16), 'rain'],
+      [at(17), 'clear'],
+      [at(18), 'storm'],
+    ]);
+    const wet = parseWeather(answer(at(15), [0.9, 0], { temperature_2m: 18, apparent_temperature: 17, precipitation: 0.9, weather_code: 2, is_day: 0 }), now)!;
+    expect(wet.sky).toBe('rain');
+    expect(wet.night).toBe(true);
+    // No code at all: a neutral sky rather than nothing.
+    expect(parseWeather(answer(at(15), [0, 0]), now)!.sky).toBe('partly');
   });
 
   it('refuses odd answers', () => {
