@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.25.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.26.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -14,8 +14,10 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 | Moment | Ce que fait l'application |
 | --- | --- |
-| Je programme une visite à venir | **Plan → Jour** : plan prévisionnel du jour choisi parmi les ouvertures publiées (sinon les deux semaines à venir, horaires habituels à vérifier), avec des attentes estimées d'après une journée type. La journée en cours n'est pas modifiée. Le jour J, le plan suit les attentes en direct. |
-| Un parc ou deux | Disneyland Paris : deux parcs et parc de départ. Le prévisionnel montre ce qui tient dans la journée et ce qui n'y tient pas, avec la raison. |
+| Je programme une visite à venir | **Plan → Jour** : plan prévisionnel heure par heure du jour choisi parmi les ouvertures publiées (sinon les deux semaines à venir, horaires habituels à vérifier), avec des attentes estimées d'après une journée type. La journée en cours n'est pas modifiée. **« Programmer cette visite »** garde le jour et le parc de départ sur le téléphone ; « Annuler la programmation » l'efface. |
+| Un parc ou deux | Disneyland Paris, deux parcs le même jour : **« Commencer par »** compare les deux départs (incontournables, attractions, attente) et dit lequel est conseillé ; le groupe peut en choisir un autre, et tout le plan est réorganisé (la première attraction est dans le parc choisi). **« Changer de parc vers 13:40 »** : le meilleur moment pour passer d'un parc à l'autre, après quelle étape et pour quelle première étape. Le prévisionnel montre ce qui tient dans la journée et ce qui n'y tient pas, avec la raison. |
+| Et si on partait de là, à cette heure ? | Plan → Jour → **« Simuler »** : la visite rejouée depuis l'entrée d'un parc ou depuis une attraction ou un spectacle, à l'heure choisie ; « Revenir à l'ouverture » efface la simulation. |
+| Le jour J, à l'entrée | Maintenant → **« Visite programmée aujourd'hui »** : « On commence par … » lance le plan en direct, « Commencer plutôt par … » change de parc de départ. Si la position est activée, l'application reconnaît l'entrée (à 300 m) et demande « Vous êtes à l'entrée de … : on commence la visite ? » ; rien ne démarre sans confirmation, et la position reste sur le téléphone. |
 | Manger au parc, au restaurant ou non | Groupe : déjeuner et dîner sur le pouce, à table (avec réservation), en pique-nique ou sans pause, repris dans le prévisionnel. |
 | Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
 | Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
@@ -129,9 +131,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 280 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 286 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 74 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 75 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

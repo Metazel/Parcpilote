@@ -31,9 +31,11 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 
 | Heure | Quoi | Détail |
 | --- | --- | --- |
+| 09:20 | Appli | Visite programmée : l’appli conseille de commencer par Disneyland Park (Disneyland Park : 3/3 incontournables, 155 min d’attente ; Disney Adventure World : 3/3 incontournables, 165 min d’attente). |
 | 09:20 | Arrivée | Arrivée 09:20. Plan initial : 10 étapes, 3/3 incontournables, 215 min d'attente prévues. |
 | 09:20 | Appli | Hors plan dès le départ : Big Thunder Mountain (height). |
 | 09:20 | Appli | Hors plan dès le départ : Star Wars Hyperspace Mountain (height). |
+| 09:20 | Appli | Alerte : C’est parti : la visite commence par Disneyland Park. Le plan suit maintenant les attentes en direct. |
 | 10:23 | Étape | Peter Pan's Flight (attente 44 min (annoncé 30)) : 09:36 → 10:23, 16 min à pied. |
 | 10:40 | Imprévu | L’enfant de 4 ans a envie de faire pipi, maintenant. |
 | 10:40 | Appli | « Un besoin ? » propose Toilettes à 4 min à pied. |
@@ -72,6 +74,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 
 ### Succès
 
+- 10:23 · Visite programmée : première attraction dans le parc conseillé (Peter Pan's Flight).
 - 14:05 · Escapade : second grand huit enchaîné (Star Wars Hyperspace Mountain, puis Big Thunder Mountain), retour annoncé à 17:10.
 - 14:05 · Rendez-vous de 15:30 refusé : l’appli rappelle que les grands ne seront de retour que vers 17:10.
 - 15:00 · Averse annoncée à l’avance : « Pluie dans 1 min (vers 15:00), pendant environ 30 min. À l’abri près d’ici : Les Voyages de Pinocchio (35 min d’attente). »

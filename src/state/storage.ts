@@ -182,6 +182,23 @@ export interface PersistedState {
    * a labyrinth, a garden): planned like a ride, with a typical visit length and an estimated wait.
    */
   readonly freeVisits: readonly FreeVisit[];
+  /** A visit prepared ahead (Plan → Jour → « Programmer cette visite »), at most one. */
+  readonly visit: PlannedVisit | null;
+}
+
+/**
+ * A visit prepared ahead: on its day, ParcPilote offers to start at the entrance of the park
+ * chosen (or advised) to begin with; until then the live plan waits for « On commence ».
+ */
+export interface PlannedVisit {
+  readonly dest: string;
+  readonly dateKey: string;
+  /** Park the group chose to start with; null: the one advised. */
+  readonly startPark: string | null;
+  /** Park advised when the visit was programmed (several parks), else null. */
+  readonly advised: string | null;
+  /** « On commence » given: the day runs live. */
+  readonly started: boolean;
 }
 
 export interface FreeVisit {
@@ -228,6 +245,7 @@ export function defaultState(now: number): PersistedState {
     custom: [],
     catalogCache: null,
     freeVisits: [],
+    visit: null,
   };
 }
 
@@ -376,6 +394,17 @@ function parseCustom(v: unknown): CustomPlace[] {
     if (dest && id && id.startsWith('custom-') && name && kind && durationMin !== null && !out.some((x) => x.id === id)) out.push({ dest, id, name, kind, durationMin });
   }
   return out;
+}
+
+/** A programmed visit, dropped once its day is over. */
+function parseVisit(v: unknown, now: number): PlannedVisit | null {
+  if (!isRecord(v)) return null;
+  const dest = oneOf(v.dest, DESTINATION_IDS);
+  const dateKey = typeof v.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.dateKey) ? v.dateKey : null;
+  const startPark = v.startPark === null ? null : safeId(v.startPark);
+  const advised = v.advised === null ? null : safeId(v.advised);
+  if (!dest || !dateKey || dateKey < parkDateKey(now) || (v.startPark !== null && !startPark) || (v.advised !== null && !advised) || typeof v.started !== 'boolean') return null;
+  return { dest, dateKey, startPark, advised, started: v.started };
 }
 
 function parseFreeVisits(v: unknown): FreeVisit[] {
@@ -705,6 +734,7 @@ export function loadState(storage: StorageLike, now: number): PersistedState {
     custom: parseCustom(json.custom),
     catalogCache: parseCatalogCache(json.catalogCache, now),
     freeVisits: parseFreeVisits(json.freeVisits),
+    visit: parseVisit(json.visit, now),
   };
 }
 

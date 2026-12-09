@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatHM } from '../../domain/time';
 import type { ParkInfo, PlanStep } from '../../domain/types';
-import type { Forecast, PrepDay } from '../../state/store';
+import { type Forecast, type PrepDay, type SimStart, type StartAdvice, parkSwitches } from '../../state/store';
+import { ParkSwitchNote, ProgramVisit, SimulationPanel, StartAdvicePanel } from '../components/Visit';
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { Glyph } from '../components/Glyph';
@@ -134,6 +135,7 @@ function TodayPlan({ go }: { go: (tab: Tab) => void }) {
       {plan.steps.length > 0 ? (
         <>
         <p class="hint">Heure d'arrivée à chaque attraction, heure de début pour les spectacles et la pause.</p>
+        <ParkSwitchNote switches={parkSwitches(plan.steps)} />
         <RouteList steps={plan.steps} parks={resort.parks} interactive />
         <ShareButton
           id="share-plan"
@@ -219,12 +221,11 @@ function TodayPlan({ go }: { go: (tab: Tab) => void }) {
 
 /** When to be at the gates and the first steps of the day. */
 export function StartCard({ forecast, parks }: { forecast: Forecast; parks: readonly ParkInfo[] }) {
-  const { persisted } = useAppState();
   const first = forecast.plan.steps.filter((s) => s.kind !== 'meal').slice(0, 3);
-  const gatePark = parks.find((p) => p.id === persisted.profile?.startPark) ?? forecast.snapshot.parks[0];
+  const gatePark = parks.find((p) => p.id === forecast.startPark) ?? forecast.snapshot.parks[0];
   return (
     <section class="panel start-card" aria-labelledby="start-title">
-      <h2 id="start-title">Par où commencer</h2>
+      <h2 id="start-title">{forecast.from ? `Simulation depuis ${forecast.from.label}, à ${formatHM(forecast.from.at)}` : 'Par où commencer'}</h2>
       {forecast.arriveBy !== null && (
         <p>
           Soyez à l’entrée{gatePark && parks.length > 1 ? ` de ${gatePark.name}` : ''} vers <strong>{formatHM(forecast.arriveBy)}</strong> : contrôle de sécurité et billets passés, vous serez prêts à l’ouverture.
@@ -245,7 +246,8 @@ export function StartCard({ forecast, parks }: { forecast: Forecast; parks: read
       ) : (
         <p class="muted">Ajoutez vos incontournables dans Ma liste pour savoir par où commencer.</p>
       )}
-      {first[0]?.kind === 'ride' && <p class="hint">Les attentes sont au plus bas à l’ouverture : commencez par ce qui sera le plus demandé ensuite.</p>}
+      {first[0]?.kind === 'ride' && !forecast.from && <p class="hint">Les attentes sont au plus bas à l’ouverture : commencez par ce qui sera le plus demandé ensuite.</p>}
+      <ParkSwitchNote switches={forecast.switches} />
     </section>
   );
 }
@@ -256,17 +258,34 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
   const { persisted, catalog, resort, pois } = useAppState();
   const [forecast, setForecast] = useState<Forecast | null | 'loading'>('loading');
   const [offline, setOffline] = useState<string | null>(null);
+  const [advice, setAdvice] = useState<StartAdvice | null>(null);
+  const [startChoice, setStartChoice] = useState<string | null>(null);
+  const [sim, setSim] = useState<SimStart | null>(null);
+  const visit = store.visitOn(day.dateKey);
+  // The start: the group's pick here, else the programmed visit's, else the advice.
+  const start = startChoice ?? visit?.startPark ?? advice?.advised ?? null;
 
   useEffect(() => {
     let current = true;
-    setForecast('loading');
-    void store.forecast(day.dateKey).then((f) => {
-      if (current) setForecast(f);
+    void store.startAdvice(day.dateKey).then((a) => {
+      if (current) setAdvice(a);
     });
     return () => {
       current = false;
     };
   }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, catalog, resort.parks, pois]);
+
+  useEffect(() => {
+    let current = true;
+    // A new start or simulation keeps the current plan on screen until the new one is ready.
+    setForecast((f) => (f && f !== 'loading' && f.dateKey === day.dateKey ? f : 'loading'));
+    void store.forecast(day.dateKey, { startPark: start, from: sim }).then((f) => {
+      if (current) setForecast(f);
+    });
+    return () => {
+      current = false;
+    };
+  }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, catalog, resort.parks, pois, start, sim]);
 
   const prepareOffline = async () => {
     setOffline('Téléchargement en cours…');
@@ -316,6 +335,7 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
       </p>
       <div class="plan-layout">
         <div class="plan-route">
+          {advice && !sim && <StartAdvicePanel advice={advice} chosen={start ?? advice.advised} onChoose={(p) => setStartChoice(p)} />}
           <StartCard forecast={forecast} parks={resort.parks} />
           {plan.steps.length > 0 && (
             <>
@@ -355,9 +375,11 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
               <p class="hint">Gardez en « Si possible » ce qui peut sauter, ou passez une attraction en « Incontournable » pour la garantir.</p>
             </section>
           )}
+          <SimulationPanel sim={sim} onSim={setSim} />
           {wishedShows && !resort.def.features.demo && <p class="hint">Spectacles : les séances ne sont connues que le jour même. Choisissez-les depuis Ma liste une fois sur place.</p>}
           <section class="panel" aria-labelledby="ready-title">
             <h2 id="ready-title">Avant de partir</h2>
+            <ProgramVisit dateKey={day.dateKey} chosen={start} advised={advice?.advised ?? null} />
             <div class="row">
               <button class="btn" type="button" onClick={() => go('list')}>
                 Modifier ma liste
