@@ -242,7 +242,7 @@ def run(browser: Browser) -> None:
             set_priority(page, ride, "Incontournable")
         for ride in ["Dumbo the Flying Elephant", '"it\'s a small world"']:
             set_priority(page, ride, "Si possible")
-        expect(page.get_by_text("6 attractions choisies, dont 4 incontournables.")).to_be_visible()
+        expect(page.get_by_text("6 choix (attractions et spectacles), dont 4 incontournables.")).to_be_visible()
         group = page.get_by_role("radiogroup", name="Séance de Célébration à Arendelle")
         group.get_by_role("radio", name="14:00").check()
         expect(group.get_by_role("radio", name="14:00")).to_be_checked()
@@ -737,6 +737,78 @@ def run_visit(browser: Browser) -> None:
         assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
 
     programmed()
+    ctx.close()
+
+    # Two days ahead. Today's feed publishes Célébration à Arendelle's sessions (usual ones later).
+    ctx, page, errors = new_page(browser, live_mock=True, bypass_csp=True)
+    iso = lambda h, m=0: f"2026-10-22T{h:02d}:{m:02d}:00+02:00"  # noqa: E731
+    cors = {"access-control-allow-origin": "*"}
+    daw_children = json.dumps({"children": [
+        {"id": "crush", "name": "Crush's Coaster", "entityType": "ATTRACTION"},
+        {"id": "arendelle", "name": "Célébration à Arendelle", "entityType": "SHOW"},
+        {"id": "magician", "name": "Mickey and the Magician", "entityType": "SHOW"},
+    ]})
+    daw_live = json.dumps({"liveData": [
+        {"id": "crush", "name": "Crush's Coaster", "entityType": "ATTRACTION", "status": "OPERATING", "queue": {"STANDBY": {"waitTime": 75}}},
+        {"id": "arendelle", "name": "Célébration à Arendelle", "entityType": "SHOW", "status": "OPERATING", "showtimes": [{"type": "Performance", "startTime": iso(h)} for h in (11, 14, 17)]},
+        {"id": "magician", "name": "Mickey and the Magician", "entityType": "SHOW", "status": "OPERATING"},
+    ]})
+    ctx.route("**/entity/p-daw/schedule", lambda route: route.fulfill(status=200, body=daw_hours, content_type="application/json", headers=cors))
+    ctx.route("**/entity/p-daw/children", lambda route: route.fulfill(status=200, body=daw_children, content_type="application/json", headers=cors))
+    ctx.route("**/entity/p-daw/live", lambda route: route.fulfill(status=200, body=daw_live, content_type="application/json", headers=cors))
+
+    @scenario("Préparer plusieurs journées : parcs de chaque jour, spectacle à séance imposée ou au meilleur moment (RGAA)")
+    def several_days():
+        page.clock.set_fixed_time(datetime(2026, 10, 22, 10, 0, tzinfo=PARIS))
+        onboard(page, child_cm=None, budget=0)
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        set_priority(page, "Crush's Coaster", "Incontournable")
+        tab(page, "Groupe")
+        prep = page.get_by_role("region", name="Préparer la visite")
+        expect(prep).to_contain_text("Le jour J")
+        for day in ("2026-10-23", "2026-10-24"):
+            prep.get_by_label("Ajouter une journée").select_option(value=day)
+            prep.get_by_role("button", name="Ajouter", exact=True).click()
+        days = prep.get_by_role("list", name="Journées préparées")
+        expect(days.get_by_role("listitem")).to_have_count(2)
+        days.get_by_role("group", name="Parcs du ven. 23 oct.").get_by_label("Disney Adventure World").uncheck()
+        days.get_by_role("group", name="Parcs du sam. 24 oct.").get_by_label("Disneyland Park").uncheck()
+        expect(days.get_by_role("group", name="Parcs du sam. 24 oct.").get_by_label("Disney Adventure World")).to_be_disabled()
+        check_axe(page, "préparer la visite")
+        if SHOTS:
+            prep.screenshot(path=str(SHOTS / "33-preparer-la-visite.png"))
+        days.get_by_role("button", name="Ma liste du ven. 23 oct.").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Ma liste : ven. 23 oct.")
+        expect(page.get_by_role("radiogroup", name="Priorité pour Peter Pan's Flight")).to_be_visible()
+        expect(page.get_by_role("radiogroup", name="Priorité pour Crush's Coaster")).to_have_count(0)
+        page.get_by_label("Journée", exact=True).select_option(value="2026-10-24")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Ma liste : sam. 24 oct.")
+        arendelle = page.get_by_role("radiogroup", name="Séance de Célébration à Arendelle")
+        arendelle.get_by_role("radio", name="14:00").check()
+        expect(page.get_by_role("group", name="Célébration à Arendelle")).to_contain_text("Séance imposée")
+        magician = page.get_by_role("group", name="Mickey and the Magician")
+        magician.get_by_label("Séance lue sur le programme").fill("15:30")
+        magician.get_by_role("button", name="Ajouter la séance").click()
+        expect(magician.get_by_role("radio", name="15:30")).to_be_visible()
+        magician.get_by_role("radio", name="Au meilleur moment").check()
+        expect(magician).to_contain_text("Le plan choisit la séance")
+        check_axe(page, "Ma liste d'une journée préparée")
+        if SHOTS:
+            page.get_by_role("group", name="Célébration à Arendelle").screenshot(path=str(SHOTS / "34-spectacle-seance-imposee.png"))
+            magician.screenshot(path=str(SHOTS / "35-spectacle-meilleur-moment.png"))
+        tab(page, "Plan")
+        page.get_by_label("Jour", exact=True).select_option(value="2026-10-24")
+        route = page.get_by_role("list", name="Étapes dans l'ordre")
+        expect(route).to_contain_text("Célébration à Arendelle")
+        expect(route).to_contain_text("Mickey and the Magician")
+        expect(route).to_contain_text("Crush's Coaster")
+        expect(route).not_to_contain_text("Peter Pan's Flight")
+        expect(route.locator("li", has_text="Célébration à Arendelle")).to_contain_text("14:00")
+        expect(route.locator("li", has_text="Mickey and the Magician")).to_contain_text("15:30")
+        check_axe(page, "plan d'une journée préparée avec spectacles")
+        assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
+
+    several_days()
     ctx.close()
 
     ctx, page, errors = new_page(browser, bypass_csp=True)
@@ -1504,10 +1576,10 @@ def run_easy(browser: Browser) -> None:
         for ride in ["Cars Road Trip", "Rapunzel Tangled Spin", "Cars Quatre Roues Rallye", "Slinky Dog Zigzag Spin"]:
             set_priority(page, ride, "Si possible")
         spidey = page.get_by_role("group", name="Spider-Man W.E.B. Adventure")
-        spidey.get_by_label("Nombre de fois aujourd'hui").select_option("3")
-        expect(spidey.get_by_label("Nombre de fois aujourd'hui")).to_have_value("3")
+        spidey.get_by_label("Nombre de fois dans la journée").select_option("3")
+        expect(spidey.get_by_label("Nombre de fois dans la journée")).to_have_value("3")
         # Not offered until the ride is in the list.
-        expect(page.get_by_role("group", name="Crush's Coaster").get_by_label("Nombre de fois aujourd'hui")).to_have_count(0)
+        expect(page.get_by_role("group", name="Crush's Coaster").get_by_label("Nombre de fois dans la journée")).to_have_count(0)
 
     @scenario("Maintenant : inscription Carte Facilité et heure de retour donnée")
     def e3():

@@ -231,7 +231,7 @@ export function App() {
         ) : tab === 'map' ? (
           <LazyMap report={setReportId} />
         ) : (
-          <ProfileScreen onboarding={false} onDone={() => undefined} />
+          <ProfileScreen onboarding={false} onDone={() => undefined} go={setTab} />
         )}
       </main>
       <ReportDialog placeId={reportId} onClose={() => setReportId(null)} />

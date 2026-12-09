@@ -182,12 +182,25 @@ export interface PersistedState {
    * a labyrinth, a garden): planned like a ride, with a typical visit length and an estimated wait.
    */
   readonly freeVisits: readonly FreeVisit[];
-  /** A visit prepared ahead (Plan → Jour → « Programmer cette visite »), at most one. */
-  readonly visit: PlannedVisit | null;
+  /** Days prepared ahead (Groupe → « Préparer la visite », or Plan → Jour), by date. */
+  readonly visits: readonly PlannedVisit[];
+  /**
+   * Destination → place id → day it is planned on (date, or '*' every day of its park), when
+   * the visitor moved it; otherwise a place goes to the first prepared day of its park.
+   */
+  readonly dayOf: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Destination → show id → sessions last seen in the live feed (minutes of the day), 30 days. */
+  readonly seenShows: Readonly<Record<string, Readonly<Record<string, SeenSessions>>>>;
+}
+
+/** Sessions of a show seen on a day the park was open: « séances habituelles » for days to come. */
+export interface SeenSessions {
+  readonly dateKey: string;
+  readonly mins: readonly number[];
 }
 
 /**
- * A visit prepared ahead: on its day, ParcPilote offers to start at the entrance of the park
+ * A day prepared ahead: on that day, ParcPilote offers to start at the entrance of the park
  * chosen (or advised) to begin with; until then the live plan waits for « On commence ».
  */
 export interface PlannedVisit {
@@ -199,7 +212,24 @@ export interface PlannedVisit {
   readonly advised: string | null;
   /** « On commence » given: the day runs live. */
   readonly started: boolean;
+  /** Parks visited that day; empty: every park of the destination. */
+  readonly parks: readonly string[];
+  /** Sessions imposed for that day: show id → minute of the day. */
+  readonly shows: Readonly<Record<string, number>>;
+  /** Sessions the visitor typed for that day (programme, official app): show id → minutes. */
+  readonly sessions: Readonly<Record<string, readonly number[]>>;
+  /** On the day, imposed sessions were matched once to the real ones. */
+  readonly applied: boolean;
 }
+
+/** Most days prepared ahead, all destinations together. */
+export const MAX_VISITS = 7;
+/** Most shows with sessions kept, per day or per destination. */
+const MAX_SHOWS_KEPT = 200;
+/** Most sessions of one show in a day. */
+export const MAX_SESSIONS = 20;
+/** Sessions seen in the feed serve as « habituelles » this long. */
+export const SEEN_SHOWS_MAX_DAYS = 30;
 
 export interface FreeVisit {
   readonly dest: string;
@@ -245,7 +275,9 @@ export function defaultState(now: number): PersistedState {
     custom: [],
     catalogCache: null,
     freeVisits: [],
-    visit: null,
+    visits: [],
+    dayOf: {},
+    seenShows: {},
   };
 }
 
@@ -396,15 +428,106 @@ function parseCustom(v: unknown): CustomPlace[] {
   return out;
 }
 
-/** A programmed visit, dropped once its day is over. */
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const minuteOfDay = (v: unknown) => int(v, 0, 24 * 60 - 1);
+
+/** Sorted, distinct minutes of the day, bounded; null when the value is not a list of them. */
+function parseMins(v: unknown): number[] | null {
+  const list = arr(v, MAX_SESSIONS);
+  if (!list) return null;
+  const out: number[] = [];
+  for (const m of list) {
+    const x = minuteOfDay(m);
+    if (x === null) return null;
+    if (!out.includes(x)) out.push(x);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/** A prepared day, dropped once over. Older versions stored one visit, without parks or shows. */
 function parseVisit(v: unknown, now: number): PlannedVisit | null {
   if (!isRecord(v)) return null;
   const dest = oneOf(v.dest, DESTINATION_IDS);
-  const dateKey = typeof v.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.dateKey) ? v.dateKey : null;
+  const dateKey = typeof v.dateKey === 'string' && DATE_RE.test(v.dateKey) ? v.dateKey : null;
   const startPark = v.startPark === null ? null : safeId(v.startPark);
   const advised = v.advised === null ? null : safeId(v.advised);
   if (!dest || !dateKey || dateKey < parkDateKey(now) || (v.startPark !== null && !startPark) || (v.advised !== null && !advised) || typeof v.started !== 'boolean') return null;
-  return { dest, dateKey, startPark, advised, started: v.started };
+  const parks: string[] = [];
+  for (const p of v.parks === undefined ? [] : (arr(v.parks, 8) ?? [null])) {
+    const id = safeId(p);
+    if (!id) return null;
+    if (!parks.includes(id)) parks.push(id);
+  }
+  const shows: Record<string, number> = {};
+  if (v.shows !== undefined) {
+    if (!isRecord(v.shows) || Object.keys(v.shows).length > MAX_SHOWS_KEPT) return null;
+    for (const [k, m] of Object.entries(v.shows)) {
+      const id = safeId(k);
+      const at = minuteOfDay(m);
+      if (!id || at === null) return null;
+      shows[id] = at;
+    }
+  }
+  const sessions: Record<string, number[]> = {};
+  if (v.sessions !== undefined) {
+    if (!isRecord(v.sessions) || Object.keys(v.sessions).length > MAX_SHOWS_KEPT) return null;
+    for (const [k, list] of Object.entries(v.sessions)) {
+      const id = safeId(k);
+      const mins = parseMins(list);
+      if (!id || !mins) return null;
+      if (mins.length > 0) sessions[id] = mins;
+    }
+  }
+  const applied = v.applied === undefined ? false : v.applied;
+  if (typeof applied !== 'boolean') return null;
+  return { dest, dateKey, startPark, advised, started: v.started, parks, shows, sessions, applied };
+}
+
+/** Prepared days still to come, one per destination and date, by date. */
+function parseVisits(list: unknown, single: unknown, now: number): PlannedVisit[] {
+  const out: PlannedVisit[] = [];
+  for (const v of [...(arr(list, MAX_VISITS) ?? []), ...(single === undefined || single === null ? [] : [single])]) {
+    const x = parseVisit(v, now);
+    if (x && !out.some((o) => o.dest === x.dest && o.dateKey === x.dateKey)) out.push(x);
+  }
+  return out.sort((a, b) => a.dateKey.localeCompare(b.dateKey)).slice(0, MAX_VISITS);
+}
+
+/** Places moved to another prepared day: date, or '*' (every day of its park). */
+function parseDayOf(v: unknown): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  if (!isRecord(v)) return out;
+  for (const [d, map] of Object.entries(v)) {
+    const dest = oneOf(d, DESTINATION_IDS);
+    if (!dest || !isRecord(map)) continue;
+    const m: Record<string, string> = {};
+    for (const [k, day] of Object.entries(map).slice(0, MAX_SHOWS_KEPT * 2)) {
+      const id = safeId(k);
+      if (id && typeof day === 'string' && (day === '*' || DATE_RE.test(day))) m[id] = day;
+    }
+    out[dest] = m;
+  }
+  return out;
+}
+
+/** Sessions seen in the feed, kept 30 days. */
+function parseSeenShows(v: unknown, now: number): Record<string, Record<string, SeenSessions>> {
+  const out: Record<string, Record<string, SeenSessions>> = {};
+  if (!isRecord(v)) return out;
+  const oldest = parkDateKey(now - SEEN_SHOWS_MAX_DAYS * 24 * 3_600_000);
+  for (const [d, map] of Object.entries(v)) {
+    const dest = oneOf(d, DESTINATION_IDS);
+    if (!dest || !isRecord(map)) continue;
+    const m: Record<string, SeenSessions> = {};
+    for (const [k, s] of Object.entries(map).slice(0, MAX_SHOWS_KEPT)) {
+      const id = safeId(k);
+      if (!id || !isRecord(s) || typeof s.dateKey !== 'string' || !DATE_RE.test(s.dateKey) || s.dateKey < oldest) continue;
+      const mins = parseMins(s.mins);
+      if (mins && mins.length > 0) m[id] = { dateKey: s.dateKey, mins };
+    }
+    out[dest] = m;
+  }
+  return out;
 }
 
 function parseFreeVisits(v: unknown): FreeVisit[] {
@@ -734,7 +857,9 @@ export function loadState(storage: StorageLike, now: number): PersistedState {
     custom: parseCustom(json.custom),
     catalogCache: parseCatalogCache(json.catalogCache, now),
     freeVisits: parseFreeVisits(json.freeVisits),
-    visit: parseVisit(json.visit, now),
+    visits: parseVisits(json.visits, json.visit, now),
+    dayOf: parseDayOf(json.dayOf),
+    seenShows: parseSeenShows(json.seenShows, now),
   };
 }
 

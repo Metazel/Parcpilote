@@ -138,7 +138,7 @@ export function ProgramVisit({ dateKey, chosen, advised }: { dateKey: string; ch
           <strong>Visite programmée</strong>
           {start ? ` : on commence par ${parkName(resort.parks, start)}${visit.startPark ? ' (votre choix)' : ' (conseillé)'}` : ''}. Le jour J, ParcPilote vous proposera de démarrer en arrivant à l’entrée.
         </p>
-        <button class="btn btn-quiet btn-small" type="button" onClick={() => store.cancelVisit()}>
+        <button class="btn btn-quiet btn-small" type="button" onClick={() => store.cancelVisit(dateKey)}>
           Annuler la programmation
         </button>
       </div>
@@ -161,14 +161,15 @@ export function VisitStartCard() {
     if (arrivalAt) ref.current?.focus();
   }, [arrivalAt]);
   if (!visit) return null;
-  const start = store.plannedStartPark(visit.dateKey) ?? resort.parks[0]?.id ?? '';
-  const others = resort.parks.filter((p) => p.id !== start);
+  const parks = store.dayParks(visit);
+  const start = store.plannedStartPark(visit.dateKey) ?? parks[0]?.id ?? '';
+  const others = parks.filter((p) => p.id !== start);
   const atGate = arrivalAt !== null;
   return (
     <section class="panel visit-start" ref={ref} tabIndex={-1} aria-labelledby="visit-start-title">
       <h2 id="visit-start-title">{atGate ? `Vous êtes à l’entrée de ${parkName(resort.parks, arrivalAt)}` : 'Visite programmée aujourd’hui'}</h2>
       <p>
-        {resort.parks.length > 1 ? (
+        {parks.length > 1 ? (
           <>
             On commence par <strong>{parkName(resort.parks, start)}</strong>
             {visit.startPark ? ' (votre choix)' : ' (conseillé)'}.{' '}
@@ -176,10 +177,10 @@ export function VisitStartCard() {
         ) : null}
         {atGate ? 'On lance la visite ? Le plan suivra les attentes en direct.' : 'En arrivant à l’entrée, touchez « On commence » : le plan suivra alors les attentes en direct.'}
       </p>
-      {atGate && arrivalAt !== start && resort.parks.length > 1 && <p class="hint">Vous êtes devant {parkName(resort.parks, arrivalAt)} : vous pouvez aussi commencer par ce parc.</p>}
+      {atGate && arrivalAt !== start && parks.length > 1 && <p class="hint">Vous êtes devant {parkName(resort.parks, arrivalAt)} : vous pouvez aussi commencer par ce parc.</p>}
       <div class="row">
         <button class="btn btn-primary" type="button" onClick={() => store.startVisit(start)}>
-          On commence{resort.parks.length > 1 ? ` par ${parkName(resort.parks, start)}` : ''}
+          On commence{parks.length > 1 ? ` par ${parkName(resort.parks, start)}` : ''}
         </button>
         {others.map((p) => (
           <button key={p.id} class="btn btn-quiet" type="button" onClick={() => store.startVisit(p.id)}>

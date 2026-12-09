@@ -183,7 +183,25 @@ interface RideItem {
   readonly reserved: boolean;
 }
 
-type Item = RideItem | { readonly kind: 'anchor'; readonly anchor: Anchor };
+/**
+ * A show wanted without a set session (« au meilleur moment »): the plan takes the first session
+ * it reaches with the margin wanted, wherever it is placed in the day.
+ */
+interface ShowItem {
+  readonly kind: 'show';
+  readonly key: string;
+  readonly show: Show;
+  readonly weight: number;
+  /** The day's sessions still to come (start instants, ascending). */
+  readonly sessions: readonly number[];
+}
+
+/** What the optimiser moves around: rides and shows without a set session. */
+type Movable = RideItem | ShowItem;
+type Item = Movable | { readonly kind: 'anchor'; readonly anchor: Anchor };
+
+const idOf = (m: Movable): string => (m.kind === 'ride' ? m.ride.id : m.show.id);
+const parkOf = (m: Movable): ParkId => (m.kind === 'ride' ? m.ride.park : m.show.park);
 
 interface SimResult {
   readonly steps: PlanStep[];
@@ -245,6 +263,7 @@ class Simulator {
   readonly easyOn: boolean;
   private readonly minuteOfDay: (epoch: number) => number;
   private readonly nowMin: number;
+  private readonly level: CrowdLevel;
   readonly now: number;
   private readonly standbyCache = new Map<string, number>();
   private readonly waitCache = new Map<string, { wait: number; queue: QueueKind }>();
@@ -270,6 +289,7 @@ class Simulator {
     this.easyOn = profile.easyAccess;
     this.minuteOfDay = minuteOfDayFn(input.now);
     this.nowMin = this.minuteOfDay(input.now);
+    this.level = crowdLevel(input.snapshot);
     this.now = input.now;
   }
 
@@ -398,6 +418,43 @@ class Simulator {
     for (let i = 0; i < seq.length; i++) {
       register(i);
       const item = seq[i]!;
+      if (item.kind === 'show') {
+        // First session reached with the margin wanted; none left: not in the plan.
+        const show = item.show;
+        const walk = this.walk(posKey, pos, show.id, show);
+        const arrive = t + walk * MINUTE;
+        const margin = showMargin(show, this.level, this.input.profile) * MINUTE;
+        const start = item.sessions.find((x) => x - margin >= arrive);
+        const endAt = start === undefined ? 0 : start + show.durationMin * MINUTE;
+        if (start === undefined || (this.input.leaveAt != null && endAt > this.input.leaveAt)) {
+          skipped.add(item.key);
+          continue;
+        }
+        stepOf.set(item.key, steps.length);
+        steps.push({
+          kind: 'show',
+          targetId: show.id,
+          name: show.name,
+          position: show,
+          departAt: t,
+          walkMin: walk,
+          arriveAt: arrive,
+          waitMin: Math.round((start - arrive) / MINUTE),
+          queue: null,
+          startAt: start,
+          endAt,
+          latestDepartAt: start - margin - walk * MINUTE,
+          rep: 0,
+          returnAt: null,
+          others: null,
+          meal: null,
+        });
+        weight += item.weight;
+        t = endAt;
+        pos = show;
+        posKey = show.id;
+        continue;
+      }
       if (item.kind === 'ride') {
         const ride = item.ride;
         const hours = parkHours(snapshot, ride.park);
@@ -571,7 +628,7 @@ class Simulator {
 }
 
 interface Prepared {
-  readonly candidates: RideItem[];
+  readonly candidates: Movable[];
   readonly anchors: Anchor[];
   readonly unplanned: Array<{ id: string; reason: UnplannedReason }>;
   readonly dropped: DroppedAnchor[];
@@ -611,13 +668,24 @@ function prepare(input: PlanInput): Prepared {
   const { catalog, snapshot, profile, wishes, done, now } = input;
   // Unused Premier Access slots cover one ride each; used ones are already in doneCounts.
   const bookedIds = new Set(input.paBookings.filter((b) => !b.used).map((b) => b.attractionId));
-  const candidates: RideItem[] = [];
+  const candidates: Movable[] = [];
   const unplanned: Prepared['unplanned'] = [];
   const repBase = new Map<string, number>();
   let mustTotal = 0;
 
+  const level = crowdLevel(snapshot);
+  const fixed = new Set(input.shows.map((p) => p.showId));
   for (const [id, priority] of wishes) {
     const place = catalog.get(id);
+    if (place?.kind === 'show') {
+      // A show wanted « au meilleur moment »; with a session set, it is a fixed step instead.
+      if (priority === 'must') mustTotal++;
+      if (done.has(id) || fixed.has(id)) continue;
+      const sessions = [...(snapshot.showtimes[id] ?? [])].filter((x) => x > now).sort((a, b) => a - b);
+      if (sessions.length === 0) unplanned.push({ id, reason: 'session' });
+      else candidates.push({ kind: 'show', key: `${id}#1`, show: place, weight: PRIORITY_WEIGHT[priority], sessions });
+      continue;
+    }
     if (!place || place.kind !== 'ride') continue;
     if (priority === 'must') mustTotal++;
     if (done.has(id)) continue;
@@ -640,9 +708,9 @@ function prepare(input: PlanInput): Prepared {
   let reservedKey: string | null = null;
   const resv = input.easyAccessReservation;
   if (profile.easyAccess && resv) {
-    const idx = candidates.findIndex((c) => c.ride.id === resv.rideId);
+    const idx = candidates.findIndex((c) => c.kind === 'ride' && c.ride.id === resv.rideId);
     const c = candidates[idx];
-    if (c) {
+    if (c?.kind === 'ride') {
       candidates[idx] = { ...c, easy: true, reserved: true, weight: c.weight * RESERVED_WEIGHT_FACTOR };
       reservedKey = c.key;
     }
@@ -650,7 +718,6 @@ function prepare(input: PlanInput): Prepared {
 
   const anchors: Anchor[] = [];
   const dropped: Prepared['dropped'] = [];
-  const level = crowdLevel(snapshot);
   for (const pick of input.shows) {
     const show = catalog.get(pick.showId);
     if (!show || show.kind !== 'show' || done.has(show.id)) continue;
@@ -700,13 +767,13 @@ export function mealCandidates(places: readonly Poi[], mode: MealMode): Poi[] {
 }
 
 /** Initial Carte Facilité choice: long waits use the card; local search refines it. */
-function withEasyGuess(sim: Simulator, input: PlanInput, candidates: readonly RideItem[]): RideItem[] {
+function withEasyGuess(sim: Simulator, input: PlanInput, candidates: readonly Movable[]): Movable[] {
   if (!sim.easyOn) return [...candidates];
-  return candidates.map((c) => (c.reserved ? c : { ...c, easy: sim.standbyWait(c.ride, Math.max(input.now, c.availableFrom)) >= EASY_ACCESS_MIN_WAIT }));
+  return candidates.map((c) => (c.kind !== 'ride' || c.reserved ? c : { ...c, easy: sim.standbyWait(c.ride, Math.max(input.now, c.availableFrom)) >= EASY_ACCESS_MIN_WAIT }));
 }
 
 /** Greedy construction: best weight per minute, with an urgency bonus for waits that will grow. */
-function construct(sim: Simulator, input: PlanInput, candidates: readonly RideItem[], anchors: readonly Anchor[], forcedFirst?: RideItem): Item[] {
+function construct(sim: Simulator, input: PlanInput, candidates: readonly Movable[], anchors: readonly Anchor[], forcedFirst?: Movable): Item[] {
   const seq: Item[] = [];
   const remaining = new Map(candidates.map((c) => [c.key, c]));
   if (forcedFirst) {
@@ -731,7 +798,7 @@ function construct(sim: Simulator, input: PlanInput, candidates: readonly RideIt
         if (!step) continue;
         const cost = Math.max(5, (step.endAt - lastEnd) / MINUTE);
         // Urgency: waits that grow later make "now" relatively cheaper.
-        const later = sim.rideWait(c.ride, step.arriveAt + 120 * MINUTE).wait;
+        const later = c.kind === 'ride' ? sim.rideWait(c.ride, step.arriveAt + 120 * MINUTE).wait : 0;
         const urgency = Math.max(0, later - step.waitMin) * 0.5;
         const utility = (c.weight * 100) / Math.max(5, cost - urgency);
         if (!best || utility > best.utility) best = { key, utility };
@@ -747,7 +814,7 @@ function construct(sim: Simulator, input: PlanInput, candidates: readonly RideIt
 }
 
 /** Local search over ride positions; anchors keep their relative order. */
-function improve(sim: Simulator, seq: Item[], candidates: readonly RideItem[], lockFirst: boolean): Item[] {
+function improve(sim: Simulator, seq: Item[], candidates: readonly Movable[], lockFirst: boolean): Item[] {
   let current = seq;
   let currentRes = sim.run(current);
   const minPos = lockFirst ? 1 : 0;
@@ -765,7 +832,7 @@ function improve(sim: Simulator, seq: Item[], candidates: readonly RideItem[], l
 
   while (improved && sim.evaluations < sim.maxEvaluations) {
     improved = false;
-    const inSeq = new Set(current.map((i) => (i.kind === 'ride' ? i.key : '')));
+    const inSeq = new Set(current.map((i) => (i.kind === 'anchor' ? '' : i.key)));
 
     // 1. Insert unscheduled candidates.
     for (const c of candidates) {
@@ -779,7 +846,7 @@ function improve(sim: Simulator, seq: Item[], candidates: readonly RideItem[], l
 
     // 2. Remove rides that are skipped or that make an anchor infeasible.
     for (let i = minPos; i < current.length && !improved; i++) {
-      if (current[i]!.kind !== 'ride') continue;
+      if (current[i]!.kind === 'anchor') continue;
       improved = tryAccept([...current.slice(0, i), ...current.slice(i + 1)]);
     }
     if (improved) continue;
@@ -810,7 +877,7 @@ function improve(sim: Simulator, seq: Item[], candidates: readonly RideItem[], l
     // 4. Relocate a ride.
     outer: for (let i = minPos; i < current.length; i++) {
       const item = current[i]!;
-      if (item.kind !== 'ride') continue;
+      if (item.kind === 'anchor') continue;
       const without = [...current.slice(0, i), ...current.slice(i + 1)];
       for (let p = minPos; p <= without.length; p++) {
         if (p === i) continue;
@@ -825,9 +892,9 @@ function improve(sim: Simulator, seq: Item[], candidates: readonly RideItem[], l
 
     // 5. Swap two rides.
     outer2: for (let i = minPos; i < current.length; i++) {
-      if (current[i]!.kind !== 'ride') continue;
+      if (current[i]!.kind === 'anchor') continue;
       for (let j = i + 1; j < current.length; j++) {
-        if (current[j]!.kind !== 'ride') continue;
+        if (current[j]!.kind === 'anchor') continue;
         const cand = [...current];
         cand[i] = current[j]!;
         cand[j] = current[i]!;
@@ -857,15 +924,15 @@ function newSimulator(input: PlanInput, prep: Prepared, forced: boolean): Simula
 function solve(input: PlanInput, prep: Prepared, forcedId?: string, noDetour = false): SimResult {
   const sim = newSimulator(input, prep, noDetour);
   const candidates = withEasyGuess(sim, input, prep.candidates);
-  const forced = forcedId === undefined ? undefined : candidates.find((c) => c.ride.id === forcedId);
+  const forced = forcedId === undefined ? undefined : candidates.find((c) => idOf(c) === forcedId);
   let seq = construct(sim, input, candidates, prep.anchors, forced);
   let lock = forced !== undefined;
   // The day starts in a chosen park: bring the best ride of that park to the front, then keep it.
   if (!lock && input.firstPark) {
-    const first = seq.find((it): it is RideItem => it.kind !== 'anchor');
+    const first = seq.find((it): it is RideItem => it.kind === 'ride');
     if (first && first.ride.park !== input.firstPark) {
       let best: { seq: Item[]; score: number } | null = null;
-      for (const it of [...seq.filter((x): x is RideItem => x.kind !== 'anchor'), ...candidates.filter((c) => !seq.includes(c))]) {
+      for (const it of [...seq.filter((x): x is RideItem => x.kind === 'ride'), ...candidates.filter((c): c is RideItem => c.kind === 'ride' && !seq.includes(c))]) {
         if (it.ride.park !== input.firstPark) continue;
         const trial = [it, ...seq.filter((x) => x !== it)];
         const score = sim.run(trial).score;
@@ -882,19 +949,19 @@ function solve(input: PlanInput, prep: Prepared, forcedId?: string, noDetour = f
 
 function toPlan(input: PlanInput, prep: Prepared, res: SimResult): Plan {
   const plannedRides = new Map<string, number>();
-  for (const s of res.steps) if (s.kind === 'ride') plannedRides.set(s.targetId, (plannedRides.get(s.targetId) ?? 0) + 1);
+  for (const s of res.steps) if (s.kind === 'ride' || s.kind === 'show') plannedRides.set(s.targetId, (plannedRides.get(s.targetId) ?? 0) + 1);
   const planned = new Set(res.steps.map((s) => s.targetId));
   const unplanned = [...prep.unplanned];
-  const candidateIds = new Set(prep.candidates.map((c) => c.ride.id));
+  const candidateIds = new Set(prep.candidates.map(idOf));
   for (const id of candidateIds) {
     const n = plannedRides.get(id) ?? 0;
-    const missing = prep.candidates.filter((c) => c.ride.id === id).length - n;
+    const missing = prep.candidates.filter((c) => idOf(c) === id).length - n;
     if (n === 0) unplanned.push({ id, reason: 'time' });
     else if (missing > 0) unplanned.push({ id, reason: 'repeat' });
   }
   const dropped = [...prep.dropped, ...missedAnchors(res).map((m) => m.dropped)];
   const mustPlanned = new Set<string>();
-  for (const s of res.steps) if ((s.kind === 'ride' || s.kind === 'pa') && input.wishes.get(s.targetId) === 'must') mustPlanned.add(s.targetId);
+  for (const s of res.steps) if ((s.kind === 'ride' || s.kind === 'pa' || s.kind === 'show') && input.wishes.get(s.targetId) === 'must') mustPlanned.add(s.targetId);
   for (const b of input.paBookings) if (input.wishes.get(b.attractionId) === 'must' && planned.has(b.attractionId)) mustPlanned.add(b.attractionId);
   return {
     computedAt: input.now,
@@ -920,7 +987,7 @@ export function evaluateOrder(input: PlanInput, rideIds: readonly string[]): Pla
   const pool = withEasyGuess(sim, input, prep.candidates);
   const seq: Item[] = [];
   for (const id of rideIds) {
-    const i = pool.findIndex((c) => c.ride.id === id);
+    const i = pool.findIndex((c) => idOf(c) === id);
     if (i >= 0) seq.push(...pool.splice(i, 1));
   }
   for (const anchor of prep.anchors) seq.push({ kind: 'anchor', anchor });
@@ -966,18 +1033,20 @@ function settle(input: PlanInput, prep: Prepared, res: SimResult, again: (p: Pre
   return toPlan(input, current, result);
 }
 
-export function computePlan(input: PlanInput): Plan {
-  const prep = prepare(input);
+export function computePlan(given: PlanInput): Plan {
+  const prep = prepare(given);
+  // Nothing wanted in the park chosen to start with: the start is free.
+  const input = given.firstPark && !prep.candidates.some((c) => c.kind === 'ride' && c.ride.park === given.firstPark) ? { ...given, firstPark: null } : given;
   const forcedId = input.forcedNextId;
-  if (forcedId && prep.candidates.some((c) => c.ride.id === forcedId)) return settle(input, prep, solve(input, prep, forcedId, true), (p) => solve(input, p, forcedId, true));
+  if (forcedId && prep.candidates.some((c) => idOf(c) === forcedId)) return settle(input, prep, solve(input, prep, forcedId, true), (p) => solve(input, p, forcedId, true));
   const best = solve(input, prep);
 
   // Stability: keep the previous next ride unless switching saves enough.
   const prevId = input.previousNextId;
   const firstRide = best.steps.find((s) => s.kind !== 'easy-book');
-  const prevRide = prep.candidates.find((c) => c.ride.id === prevId);
+  const prevRide = prep.candidates.find((c) => idOf(c) === prevId);
   // …unless it is in another park than the one the day starts in.
-  if (prevId && firstRide && firstRide.targetId !== prevId && prevRide && (!input.firstPark || prevRide.ride.park === input.firstPark)) {
+  if (prevId && firstRide && firstRide.targetId !== prevId && prevRide && (!input.firstPark || parkOf(prevRide) === input.firstPark)) {
     const kept = solve(input, prep, prevId);
     if (kept.feasible && kept.weight >= best.weight && kept.elapsedMin - best.elapsedMin <= HYSTERESIS_MIN) {
       return toPlan(input, prep, kept);

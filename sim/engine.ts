@@ -79,6 +79,8 @@ export interface Scenario {
   readonly mealMinutes: Partial<Record<MealSlot, number>>;
   readonly wishes: ReadonlyArray<readonly [string, Priority, number?]>;
   readonly shows: ReadonlyArray<readonly [string, string]>;
+  /** Shows wanted « au meilleur moment »: the app picks the session. */
+  readonly bestShows?: readonly string[];
   /** Margin the persona wants before a show (minutes). */
   readonly showMarginMin: number;
   readonly events: readonly ChaosEvent[];
@@ -305,6 +307,8 @@ export class Sim {
     let detail: string;
 
     if (step.kind === 'show' && step.targetId !== MEET_ID) {
+      // Invariant: a show is only planned at one of the day's real sessions.
+      if (!(this.store.getState().snapshot?.showtimes[step.targetId] ?? []).includes(step.startAt)) this.find('bug', `${step.name} : séance de ${formatHM(step.startAt)} absente du programme du jour.`);
       const margin = Math.round((step.startAt - arrive) / MINUTE);
       if (arrive > step.startAt) {
         this.showsLate++;
@@ -412,6 +416,10 @@ export class Sim {
     }
     await s.setup?.(this.ctx());
     for (const [id, hhmm] of s.shows) this.store.pickShow(id, this.at(hhmm));
+    for (const id of s.bestShows ?? []) {
+      this.store.setShowChoice(id, null, 'best');
+      if (this.store.showChoice(id, null) !== 'best') this.find('friction', `« ${this.store.getState().catalog.get(id)?.name ?? id} » ne peut pas être demandé au meilleur moment.`);
+    }
     // Several parks: the group prepared its day ahead (advice), and starts at the entrance.
     const day = parkDateKey(this.clock.t);
     const advice = await this.store.startAdvice(day);

@@ -165,6 +165,7 @@ function teens(): Scenario {
       ['dlp-pirates', 'nice'],
     ],
     shows: [['dlp-show-castle-night', '21:35']],
+    bestShows: ['daw-show-together'],
     showMarginMin: 20,
     buyPremierAccess: true,
     onFreeTime: pickFree(['coaster', 'tower', 'dark']),

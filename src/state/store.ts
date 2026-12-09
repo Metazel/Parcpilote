@@ -36,6 +36,8 @@ import {
   PAUSE_KINDS,
   type PauseKind,
   type PersistedState,
+  MAX_SESSIONS,
+  MAX_VISITS,
   type PlannedVisit,
   type Settings,
   STORAGE_KEY,
@@ -125,6 +127,8 @@ export interface AppState {
   readonly openings: readonly Opening[];
   /** Day shown by the Plan screen: null for today as it goes, else a day to prepare. */
   readonly prepDate: string | null;
+  /** Day the list is prepared for (Ma liste): null for today, else a prepared day. */
+  readonly listDay: string | null;
   /** Place or service point the map should open on (from « Un besoin ? »). */
   readonly mapFocus: string | null;
   /** List received through a link, waiting for the visitor's choice. */
@@ -282,6 +286,9 @@ export interface FreeTime {
 }
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
+/** An imposed session prepared ahead and the day's real one: the same if this close (minutes). */
+const SESSION_MATCH_MIN = 15;
+
 /** The phone this close to a park's gates is « at the entrance » of a programmed visit. */
 const ARRIVAL_RADIUS_M = 300;
 
@@ -353,6 +360,7 @@ export class AppStore {
       pois: [],
       openings: [],
       prepDate: null,
+      listDay: null,
       mapFocus: null,
       pendingShare: null,
       pendingMeeting: null,
@@ -641,6 +649,9 @@ export class AppStore {
   private useSnapshot(next: LiveSnapshot): void {
     const prev = this.state.snapshot;
     this.set({ snapshot: next, data: { ...this.state.data, fetchedAt: next.source === 'demo' ? next.fetchedAt : this.state.data.fetchedAt } });
+    this.recordSeenShows(next);
+    // A prepared day: its imposed sessions join the day (estimated mode: the data is built again).
+    if (this.applyPlannedDay(next)) return;
     this.statusAlerts(prev, next);
     this.recompute();
   }
@@ -895,8 +906,11 @@ export class AppStore {
     const { day } = persisted;
     // A meeting set with another group is planned like a show: be there on time, stay a while.
     const catalog = day.meeting ? withMeeting(this.state.catalog, day.meeting, this.currentPosition().park) : this.state.catalog;
-    const persistedWishes = override?.wishes ?? persisted.wishes;
-    const wishes = new Map<string, Priority>(persistedWishes);
+    // A prepared day: what was planned for it (its parks, its share of the list).
+    const today = this.realDay();
+    const planned = this.visitOn(today);
+    const wishes = this.wishesOn(today, override?.wishes ?? persisted.wishes);
+    const dayParks = planned ? new Set(this.dayParks(planned).map((p) => p.id)) : null;
     const repeats = new Map(Object.entries(persisted.repeats));
     const doneCounts = new Map<string, number>();
     for (const id of day.done) doneCounts.set(id, (doneCounts.get(id) ?? 0) + 1);
@@ -909,10 +923,15 @@ export class AppStore {
     const prevFirst = this.state.plan?.steps.find((s) => s.kind !== 'easy-book');
     // The show (or meeting) was next and the time to leave for it has passed: the app takes it
     // that the group left, as told; it is on its way, waiting or watching. Not given up until over.
+    // A show left to the plan (« au meilleur moment ») is held at the session the group left for.
+    const flexHeld = (s: PlanStep) => !day.shows.some((x) => x.showId === s.targetId) && wishes.has(s.targetId) && catalog.get(s.targetId)?.kind === 'show';
     const atShow =
-      prevFirst && prevFirst.kind === 'show' && prevFirst.latestDepartAt !== null && prevFirst.latestDepartAt <= now && now < prevFirst.endAt + HELD_SHOW_GRACE_MIN * MINUTE && (prevFirst.targetId === MEET_ID ? day.meeting !== null : day.shows.some((x) => x.showId === prevFirst.targetId && x.start === prevFirst.startAt))
+      prevFirst && prevFirst.kind === 'show' && prevFirst.latestDepartAt !== null && prevFirst.latestDepartAt <= now && now < prevFirst.endAt + HELD_SHOW_GRACE_MIN * MINUTE && (prevFirst.targetId === MEET_ID ? day.meeting !== null : day.shows.some((x) => x.showId === prevFirst.targetId && x.start === prevFirst.startAt) || flexHeld(prevFirst))
         ? prevFirst
         : null;
+    const shows = [...day.shows];
+    if (atShow && atShow.targetId !== MEET_ID && !shows.some((x) => x.showId === atShow.targetId)) shows.push({ showId: atShow.targetId, start: atShow.startAt });
+    if (day.meeting) shows.push({ showId: MEET_ID, start: day.meeting.at });
     const pos = this.currentPosition();
     const forcedNextId = this.state.forcedNextId && !done.has(this.state.forcedNextId) ? this.state.forcedNextId : undefined;
     const input: PlanInput = {
@@ -927,13 +946,13 @@ export class AppStore {
       profile: { ...profile, easyAccess: profile.easyAccess && this.def.features.easyAccess, emhAccess: profile.emhAccess && this.def.features.emh },
       wishes,
       repeats,
-      shows: day.meeting ? [...day.shows, { showId: MEET_ID, start: day.meeting.at }] : day.shows,
+      shows,
       paBookings: day.paBookings,
       done,
       doneCounts,
       lunchDone: day.lunchDone,
       dinnerDone: day.dinnerDone,
-      mealPlaces: this.state.pois.filter((p) => p.kind === 'food' || p.kind === 'picnic'),
+      mealPlaces: this.state.pois.filter((p) => (p.kind === 'food' || p.kind === 'picnic') && (!dayParks || dayParks.has(p.park) || p.outside)),
       mealPicks: day.meals,
       reentryMin: this.def.dining.reentryMin,
       corrections: persisted.corrections,
@@ -943,7 +962,7 @@ export class AppStore {
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
       leaveAt: this.leaveAt(),
       // A programmed visit of several parks: the day's first ride is in the park chosen or advised.
-      firstPark: this.state.resort.parks.length > 1 && persisted.day.done.length === 0 ? this.plannedStartPark(this.realDay()) : null,
+      firstPark: (dayParks ? dayParks.size : this.state.resort.parks.length) > 1 && persisted.day.done.length === 0 ? this.plannedStartPark(today) : null,
     };
     return input;
   }
@@ -1796,6 +1815,7 @@ export class AppStore {
       pois: [],
       openings: [],
       prepDate: null,
+      listDay: null,
       mapFocus: null,
       osm: { status: 'loading', fetchedAt: null },
       data: { mode: next.live ? 'live' : 'manual', state: 'loading', message: null, fetchedAt: null },
@@ -1982,6 +2002,12 @@ export class AppStore {
       .slice(0, count);
   }
 
+  /** Chooses the day Ma liste is prepared for (null: today). */
+  setListDay(dateKey: string | null): void {
+    if (dateKey !== null && !this.visitOn(dateKey)) return;
+    this.set({ listDay: dateKey === this.realDay() ? null : dateKey });
+  }
+
   /** Chooses the day shown by the Plan screen (null: today, live). */
   setPrepDate(dateKey: string | null): void {
     if (dateKey !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
@@ -1997,10 +2023,26 @@ export class AppStore {
     const profile = persisted.profile;
     if (!profile || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || resort.parks.length === 0) return null;
     const opening = this.state.openings.find((o) => o.dateKey === dateKey) ?? null;
-    const base = forecastSnapshot(this.def, catalog, resort.parks, dateKey, opening?.hours ?? null);
+    // A prepared day: its parks only, its share of the list, its sessions.
+    const planned = this.visitOn(dateKey);
+    const parks = planned ? this.dayParks(planned) : resort.parks;
+    const parkIds = new Set(parks.map((p) => p.id));
+    const raw = forecastSnapshot(this.def, catalog, parks, dateKey, opening?.hours ?? null);
+    const dayStart = dateRef(dateKey);
+    const showtimes: Record<string, number[]> = {};
+    for (const place of catalog.values()) {
+      if (place.kind !== 'show' || !parkIds.has(place.park)) continue;
+      const { usual, typed } = this.daySessions(dateKey, place.id);
+      const times = [...usual, ...typed].sort((a, b) => a - b).map((m) => parkWallTime(dayStart, m));
+      if (times.length > 0) showtimes[place.id] = times;
+    }
+    const base: LiveSnapshot = { ...raw, parks: raw.parks.filter((p) => parkIds.has(p.id)), hours: Object.fromEntries(Object.entries(raw.hours).filter(([id]) => parkIds.has(id))), showtimes };
     const startId = opts.startPark ?? this.plannedStartPark(dateKey) ?? profile.startPark;
     const park = base.parks.find((p) => p.id === startId) ?? base.parks[0];
     if (!park) return null;
+    const shows = Object.entries(planned?.shows ?? {})
+      .filter(([id]) => catalog.get(id)?.kind === 'show')
+      .map(([showId, m]) => ({ showId, start: parkWallTime(dayStart, m) }));
     // A simulation from a place, at a time of day: the plan starts there and then.
     const from = opts.from ? this.simStart(dateKey, opts.from, base) : null;
     if (opts.from && !from) return null;
@@ -2013,14 +2055,14 @@ export class AppStore {
       catalog,
       snapshot,
       profile: { ...profile, easyAccess: profile.easyAccess && this.def.features.easyAccess, emhAccess },
-      wishes: new Map<string, Priority>(persisted.wishes),
+      wishes: this.wishesOn(dateKey),
       repeats: new Map(Object.entries(persisted.repeats)),
-      shows: [],
+      shows,
       paBookings: [],
       done: new Set(),
       lunchDone: false,
       dinnerDone: false,
-      mealPlaces: this.state.pois.filter((p) => p.kind === 'food' || p.kind === 'picnic'),
+      mealPlaces: this.state.pois.filter((p) => (p.kind === 'food' || p.kind === 'picnic') && (parkIds.has(p.park) || p.outside)),
       // Same places as today, without today's table reservations.
       mealPicks: Object.fromEntries(Object.entries(persisted.day.meals).map(([slot, pick]) => [slot, { ...pick, reservationAt: null }])),
       reentryMin: this.def.dining.reentryMin,
@@ -2028,7 +2070,7 @@ export class AppStore {
       easyAccessReservation: null,
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
       leaveAt: profile.leaveAtMin === null ? null : parkWallTime(snapshot.fetchedAt, profile.leaveAtMin),
-      firstPark: from || resort.parks.length < 2 ? null : park.id,
+      firstPark: from || parks.length < 2 ? null : park.id,
     };
     const plan = await (this.deps.planner ? this.deps.planner.plan(input).catch(() => computePlan({ ...input, network: this.network() })) : Promise.resolve(computePlan({ ...input, network: this.network() })));
     const startPark = from ? from.position.park : park.id;
@@ -2063,7 +2105,8 @@ export class AppStore {
    * that fits the most « incontournables », then the most rides, then the least waiting, wins.
    */
   async startAdvice(dateKey: string): Promise<StartAdvice | null> {
-    const parks = this.state.resort.parks;
+    const planned = this.visitOn(dateKey);
+    const parks = planned ? this.dayParks(planned) : this.state.resort.parks;
     if (parks.length < 2) return null;
     const options: Array<StartAdvice['options'][number]> = [];
     for (const p of parks) {
@@ -2078,40 +2121,116 @@ export class AppStore {
     return { advised: ranked[0]!.park, options: ranked };
   }
 
-  // ---- programmed visit -------------------------------------------------------
+  // ---- prepared days ----------------------------------------------------------
 
   /** The visitor's calendar day (a visit is a real day, whatever the demo clock shows). */
-  private realDay(): string {
+  realDay(): string {
     return parkDateKey(this.deps.realNow());
   }
 
-  /** The programmed visit of this park, when its day is `dateKey`. */
-  visitOn(dateKey: string): PlannedVisit | null {
-    const v = this.state.persisted.visit;
-    return v && v.dest === this.def.id && v.dateKey === dateKey ? v : null;
+  /** Days prepared for this destination, from today on, by date. */
+  plannedDays(): PlannedVisit[] {
+    const today = this.realDay();
+    return this.state.persisted.visits.filter((v) => v.dest === this.def.id && v.dateKey >= today);
   }
 
-  /** Park the programmed visit of that day starts with (chosen, else advised), or null. */
+  /** The prepared day of this destination on `dateKey`, if any. */
+  visitOn(dateKey: string): PlannedVisit | null {
+    return this.plannedDays().find((v) => v.dateKey === dateKey) ?? null;
+  }
+
+  /** Parks visited on a prepared day (all of the destination's when none was chosen). */
+  dayParks(v: PlannedVisit): ParkInfo[] {
+    const all = this.state.resort.parks;
+    const chosen = all.filter((p) => v.parks.includes(p.id));
+    return chosen.length > 0 ? chosen : [...all];
+  }
+
+  /** Park the prepared day starts with (chosen, else advised), or null. */
   plannedStartPark(dateKey: string): ParkId | null {
     const v = this.visitOn(dateKey);
-    const id = v ? (v.startPark ?? v.advised) : null;
-    return id && this.state.resort.parks.some((p) => p.id === id) ? id : null;
+    if (!v) return null;
+    const parks = this.dayParks(v);
+    const id = v.startPark ?? v.advised;
+    return id && parks.some((p) => p.id === id) ? id : parks.length === 1 ? parks[0]!.id : null;
   }
 
-  /** Programs the visit of a day (replaces any other); `startPark` null: follow the advice. */
+  /**
+   * Prepared days a place is planned on: those visiting its park; the first of them unless the
+   * visitor moved it to another one, or to every one (« Chaque jour »).
+   */
+  daysOf(placeId: string): { readonly options: readonly PlannedVisit[]; readonly chosen: string | null } {
+    const place = this.state.catalog.get(placeId);
+    const options = place ? this.plannedDays().filter((v) => this.dayParks(v).some((p) => p.id === place.park)) : [];
+    const set = this.state.persisted.dayOf[this.def.id]?.[placeId] ?? null;
+    const chosen = set === '*' || options.some((v) => v.dateKey === set) ? set : (options[0]?.dateKey ?? null);
+    return { options, chosen };
+  }
+
+  /** Moves a wished place to another prepared day of its park, or to every one ('*'). */
+  setDayOf(placeId: string, day: string): void {
+    const { options } = this.daysOf(placeId);
+    if (day !== '*' && !options.some((v) => v.dateKey === day)) return;
+    const dayOf = { ...this.state.persisted.dayOf, [this.def.id]: { ...(this.state.persisted.dayOf[this.def.id] ?? {}), [placeId]: day } };
+    this.persist({ dayOf });
+    if (day === '*' || day === this.realDay()) this.recompute();
+  }
+
+  /** What the group wants to do on a day: everything, unless the day is prepared (its parks, its share). */
+  private wishesOn(dateKey: string, list: ReadonlyArray<readonly [string, Priority]> = this.state.persisted.wishes): Map<string, Priority> {
+    const out = new Map<string, Priority>(list);
+    if (!this.visitOn(dateKey)) return out;
+    for (const id of [...out.keys()]) {
+      const { chosen } = this.daysOf(id);
+      if (chosen !== '*' && chosen !== dateKey) out.delete(id);
+    }
+    return out;
+  }
+
+  /** Adds a day to prepare (with its parks; none: every park), or changes its parks. */
+  planDay(dateKey: string, parks: readonly ParkId[] = []): boolean {
+    const known = parks.filter((id) => this.state.resort.parks.some((p) => p.id === id));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < this.realDay()) return false;
+    const all = known.length === 0 || known.length === this.state.resort.parks.length ? [] : [...new Set(known)];
+    const visits = [...this.state.persisted.visits];
+    const i = visits.findIndex((v) => v.dest === this.def.id && v.dateKey === dateKey);
+    if (i >= 0) {
+      const v = visits[i]!;
+      // A start park outside the day's parks is forgotten; the advice is worked out again.
+      const keep = (id: string | null) => (id !== null && (all.length === 0 || all.includes(id)) ? id : null);
+      visits[i] = { ...v, parks: all, startPark: keep(v.startPark), advised: keep(v.advised) };
+    } else {
+      if (visits.length >= MAX_VISITS) return false;
+      visits.push({ dest: this.def.id, dateKey, startPark: null, advised: null, started: false, parks: all, shows: {}, sessions: {}, applied: false });
+    }
+    this.persist({ visits: visits.sort((a, b) => a.dateKey.localeCompare(b.dateKey)) });
+    if (dateKey === this.realDay()) this.recompute();
+    return true;
+  }
+
+  /** Programs the start of a day (adding the day if needed); `startPark` null: follow the advice. */
   programVisit(dateKey: string, startPark: ParkId | null, advised: ParkId | null): void {
     const known = (id: ParkId | null) => id === null || this.state.resort.parks.some((p) => p.id === id);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < this.realDay() || !known(startPark) || !known(advised)) return;
-    this.persist({ visit: { dest: this.def.id, dateKey, startPark, advised, started: false } });
+    if (!known(startPark) || !known(advised)) return;
+    if (!this.visitOn(dateKey) && !this.planDay(dateKey)) return;
+    this.patchVisit(dateKey, (v) => ({ ...v, startPark, advised }));
     if (dateKey === this.realDay()) this.recompute();
   }
 
-  cancelVisit(): void {
-    this.persist({ visit: null });
-    this.set({ arrivalAt: null });
+  /** Forgets a prepared day (what was moved to it goes back to the first day of its park). */
+  cancelVisit(dateKey: string): void {
+    this.persist({ visits: this.state.persisted.visits.filter((v) => !(v.dest === this.def.id && v.dateKey === dateKey)) });
+    if (dateKey === this.realDay()) {
+      this.set({ arrivalAt: null });
+      this.recompute();
+    }
   }
 
-  /** Today's programmed visit, waiting for « On commence ». */
+  private patchVisit(dateKey: string, f: (v: PlannedVisit) => PlannedVisit): void {
+    this.persist({ visits: this.state.persisted.visits.map((v) => (v.dest === this.def.id && v.dateKey === dateKey ? f(v) : v)) });
+  }
+
+  /** Today's prepared day, waiting for « On commence ». */
   visitWaiting(): PlannedVisit | null {
     const v = this.visitOn(this.realDay());
     return v && !v.started ? v : null;
@@ -2124,11 +2243,13 @@ export class AppStore {
   startVisit(parkId?: ParkId): void {
     const v = this.visitWaiting();
     const profile = this.state.persisted.profile;
-    const id = parkId ?? this.plannedStartPark(this.realDay()) ?? profile?.startPark;
-    const park = this.state.resort.parks.find((p) => p.id === id);
-    if (!v || !park || !profile) return;
+    if (!v || !profile) return;
+    const id = parkId ?? this.plannedStartPark(v.dateKey) ?? profile.startPark;
+    const park = this.dayParks(v).find((p) => p.id === id);
+    if (!park) return;
     const at = this.state.gps && this.state.gps.park === park.id ? { ...this.state.gps, key: 'gps' } : { ...park.entrance, park: park.id, key: `gate-${park.id}` };
-    this.persist({ visit: { ...v, startPark: park.id, started: true }, profile: { ...profile, startPark: park.id } });
+    this.patchVisit(v.dateKey, (x) => ({ ...x, startPark: park.id, started: true }));
+    this.persist({ profile: { ...profile, startPark: park.id } });
     this.patchDay({ position: at });
     this.set({ arrivalAt: null });
     this.pushAlert(`visit-start:${v.dateKey}`, 'info', `C’est parti : la visite commence par ${park.name}. Le plan suit maintenant les attentes en direct.`);
@@ -2140,11 +2261,148 @@ export class AppStore {
     const v = this.visitWaiting();
     if (!v) return;
     // The nearest gates (two parks' gates may face each other), when close enough.
-    const near = [...this.state.resort.parks].sort((a, b) => haversineM(point, a.entrance) - haversineM(point, b.entrance)).find((p) => haversineM(point, p.entrance) <= ARRIVAL_RADIUS_M);
+    const near = this.dayParks(v).sort((a, b) => haversineM(point, a.entrance) - haversineM(point, b.entrance)).find((p) => haversineM(point, p.entrance) <= ARRIVAL_RADIUS_M);
     if (near && this.state.arrivalAt !== near.id) {
       this.set({ arrivalAt: near.id });
       this.pushAlert(`visit-arrival:${v.dateKey}`, 'info', `Vous êtes à l’entrée de ${near.name} : on commence la visite ?`, true);
     }
+  }
+
+  // ---- show sessions, today and days to come ------------------------------------
+
+  /** Sessions seen in today's live feed become the « séances habituelles » of the days to come. */
+  private recordSeenShows(snap: LiveSnapshot): void {
+    if (snap.source !== 'live') return;
+    const today = parkDateKey(snap.fetchedAt);
+    const mine = this.state.persisted.seenShows[this.def.id] ?? {};
+    const next: Record<string, { readonly dateKey: string; readonly mins: readonly number[] }> = { ...mine };
+    let changed = false;
+    for (const [id, times] of Object.entries(snap.showtimes)) {
+      const mins = [...new Set(times.filter((t) => parkDateKey(t) === today).map((t) => parkMinutesOfDay(t)))].sort((a, b) => a - b).slice(0, MAX_SESSIONS);
+      if (mins.length === 0) continue;
+      const old = mine[id];
+      if (old && old.dateKey === today && old.mins.join() === mins.join()) continue;
+      next[id] = { dateKey: today, mins };
+      changed = true;
+    }
+    if (changed) this.persist({ seenShows: { ...this.state.persisted.seenShows, [this.def.id]: next } });
+  }
+
+  /**
+   * Sessions of a show on a day to come (minutes of the day): those the visitor typed for that
+   * day, and the usual ones (seen in the feed these last days, or the demonstration's).
+   */
+  daySessions(dateKey: string, showId: string): { readonly usual: readonly number[]; readonly typed: readonly number[] } {
+    const typed = this.visitOn(dateKey)?.sessions[showId] ?? [];
+    let usual: readonly number[] = this.state.persisted.seenShows[this.def.id]?.[showId]?.mins ?? [];
+    if (this.state.data.mode === 'demo') usual = (this.state.snapshot?.showtimes[showId] ?? []).map((t) => parkMinutesOfDay(t));
+    return { usual: usual.filter((m) => !typed.includes(m)), typed };
+  }
+
+  /** Adds (or removes) a session read on the programme or the official app, for a prepared day. */
+  setDaySession(dateKey: string, showId: string, atMin: number, on: boolean): boolean {
+    const v = this.visitOn(dateKey);
+    if (!v || this.state.catalog.get(showId)?.kind !== 'show' || !Number.isInteger(atMin) || atMin < 0 || atMin >= 24 * 60) return false;
+    const list = (v.sessions[showId] ?? []).filter((m) => m !== atMin);
+    if (on) {
+      if (list.length >= MAX_SESSIONS) return false;
+      list.push(atMin);
+    }
+    const sessions = { ...v.sessions, [showId]: list.sort((a, b) => a - b) };
+    if (list.length === 0) delete sessions[showId];
+    const shows = { ...v.shows };
+    if (!on && shows[showId] === atMin) delete shows[showId];
+    this.patchVisit(dateKey, (x) => ({ ...x, sessions, shows }));
+    return true;
+  }
+
+  /**
+   * How the group wants to see a show on a day: not at all, at the session the plan finds best,
+   * or at a session it imposes (minute of the day). `dateKey` null: today, as it goes.
+   */
+  showChoice(showId: string, dateKey: string | null): 'none' | 'best' | number {
+    const wished = this.state.persisted.wishes.some(([id]) => id === showId);
+    if (dateKey === null) {
+      const pick = this.state.persisted.day.shows.find((x) => x.showId === showId);
+      return pick ? pick.start : wished ? 'best' : 'none';
+    }
+    const at = this.visitOn(dateKey)?.shows[showId];
+    return at !== undefined ? at : wished ? 'best' : 'none';
+  }
+
+  setShowChoice(showId: string, dateKey: string | null, choice: 'none' | 'best' | number): void {
+    if (this.state.catalog.get(showId)?.kind !== 'show') return;
+    const v = dateKey === null ? null : this.visitOn(dateKey);
+    if (dateKey !== null && !v) return;
+    if (typeof choice === 'number') {
+      if (v) {
+        const { usual, typed } = this.daySessions(v.dateKey, showId);
+        if (!usual.includes(choice) && !typed.includes(choice)) return;
+        this.patchVisit(v.dateKey, (x) => ({ ...x, shows: { ...x.shows, [showId]: choice } }));
+      } else {
+        if (!(this.state.snapshot?.showtimes[showId] ?? []).includes(choice)) return;
+        this.pickShow(showId, choice);
+      }
+      // A session is imposed: the show is no longer left to the plan, on any day.
+      if (this.state.persisted.wishes.some(([id]) => id === showId)) this.setWish(showId, null);
+      return;
+    }
+    if (v) {
+      const shows = { ...v.shows };
+      delete shows[showId];
+      this.patchVisit(v.dateKey, (x) => ({ ...x, shows }));
+    } else if (this.state.persisted.day.shows.some((x) => x.showId === showId)) {
+      this.pickShow(showId, null);
+    }
+    const wished = this.state.persisted.wishes.some(([id]) => id === showId);
+    if (choice === 'best' && !wished) this.setWish(showId, 'must');
+    else if (choice === 'none' && wished) this.setWish(showId, null);
+    else this.recompute();
+  }
+
+  /**
+   * On a prepared day, once the day's sessions are known: each imposed session is matched to a
+   * real one (a few minutes off is the same session); a session that does not exist that day
+   * leaves the show to the plan, and says so. Sessions typed ahead go to the day (estimated mode).
+   * True when the day's own sessions changed (estimated mode: the snapshot is built again).
+   */
+  private applyPlannedDay(snap: LiveSnapshot): boolean {
+    const v = this.visitOn(this.realDay());
+    if (!v || v.applied || parkDateKey(snap.fetchedAt) !== v.dateKey) return false;
+    const day = this.state.persisted.day;
+    let manual = day.manualShowtimes;
+    let rebuilt = false;
+    if (this.state.data.mode === 'manual') {
+      const next: Record<string, readonly number[]> = { ...manual };
+      for (const [id, mins] of Object.entries(v.sessions)) {
+        const merged = [...new Set([...(next[id] ?? []), ...mins.map((m) => parkWallTime(snap.fetchedAt, m))])].sort((a, b) => a - b);
+        if (merged.length !== (next[id] ?? []).length) {
+          next[id] = merged;
+          rebuilt = true;
+        }
+      }
+      manual = next;
+    } else if (Object.keys(v.shows).length > 0 && Object.keys(snap.showtimes).length === 0) {
+      return false; // sessions not published yet: try again with the next data
+    }
+    const shows = [...day.shows];
+    const wishes = [...this.state.persisted.wishes];
+    for (const [id, atMin] of Object.entries(v.shows)) {
+      const show = this.state.catalog.get(id);
+      if (!show || show.kind !== 'show' || shows.some((x) => x.showId === id)) continue;
+      const sessions = this.state.data.mode === 'manual' ? (manual[id] ?? []) : (snap.showtimes[id] ?? []);
+      const match = sessions.find((t) => Math.abs(parkMinutesOfDay(t) - atMin) <= SESSION_MATCH_MIN);
+      if (match !== undefined) {
+        shows.push({ showId: id, start: match });
+        continue;
+      }
+      if (!wishes.some(([w]) => w === id)) wishes.push([id, 'must']);
+      this.pushAlert(`visit-session:${v.dateKey}:${id}`, 'warn', `${show.name} : pas de séance à ${formatHM(parkWallTime(snap.fetchedAt, atMin))} aujourd’hui. Le plan choisit la meilleure séance ; vous pouvez en imposer une dans Ma liste.`);
+    }
+    this.patchVisit(v.dateKey, (x) => ({ ...x, applied: true }));
+    this.persist({ wishes, day: { ...this.state.persisted.day, shows, manualShowtimes: manual } });
+    if (rebuilt) this.manualTick(true);
+    return rebuilt;
   }
 
   /** Downloads what a visit needs without network (walkways, services); true when ready. */
