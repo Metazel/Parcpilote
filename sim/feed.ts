@@ -214,9 +214,9 @@ export function withSky(inner: FetchFn, clock: { readonly t: number }, sky: SkyS
     const quarters = Array.from({ length: 13 }, (_, i) => q0 + (i - 1) * 15 * MINUTE);
     const hours = Array.from({ length: 8 }, (_, i) => Math.floor(clock.t / (60 * MINUTE)) * 60 * MINUTE + i * 60 * MINUTE);
     const body = {
-      current: { time: q0 / 1000, interval: 900, temperature_2m: feels(clock.t) - 1, apparent_temperature: feels(clock.t), precipitation: wet(q0) ? 0.8 : 0 },
+      current: { time: q0 / 1000, interval: 900, temperature_2m: feels(clock.t) - 1, apparent_temperature: feels(clock.t), precipitation: wet(q0) ? 0.8 : 0, weather_code: wet(q0) ? 63 : 1, is_day: 1 },
       minutely_15: { time: quarters.map((t) => t / 1000), precipitation: quarters.map((t) => (wet(t) ? 0.8 : 0)) },
-      hourly: { time: hours.map((t) => t / 1000), apparent_temperature: hours.map(feels) },
+      hourly: { time: hours.map((t) => t / 1000), apparent_temperature: hours.map(feels), weather_code: hours.map((t) => (wet(t) || wet(t + 30 * MINUTE) ? 63 : 1)) },
     };
     return { ok: true, status: 200, json: async () => body };
   };

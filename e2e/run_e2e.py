@@ -65,9 +65,9 @@ def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) ->
     quarters = [t0 + (i - 1) * 900 for i in range(13)]
     wet = [rain_from_min is not None and t0 + rain_from_min * 60 <= t < t0 + (rain_from_min + 45) * 60 for t in quarters]
     return json.dumps({
-        "current": {"time": t0, "interval": 900, "temperature_2m": feels - 0.5, "apparent_temperature": feels, "precipitation": 0},
+        "current": {"time": t0, "interval": 900, "temperature_2m": feels - 0.5, "apparent_temperature": feels, "precipitation": 0, "weather_code": 2, "is_day": 1},
         "minutely_15": {"time": quarters, "precipitation": [1.1 if w else 0 for w in wet]},
-        "hourly": {"time": [t0 + h * 3600 for h in range(8)], "apparent_temperature": [feels] * 8},
+        "hourly": {"time": [t0 + h * 3600 for h in range(8)], "apparent_temperature": [feels] * 8, "weather_code": [2, 61, 3, 3, 1, 1, 0, 0]},
     })
 
 
@@ -613,6 +613,10 @@ def run_live(browser: Browser) -> None:
         tab(page, "Maintenant")
         panel = page.get_by_role("region", name="Météo du parc")
         expect(panel).to_contain_text(re.compile(r"Pluie dans \d+ min \(vers \d\d:\d\d\), pendant environ \d+ min\."))
+        # The sky as a picture, with its text alternative, and the next hours.
+        expect(panel.get_by_role("img", name="Éclaircies")).to_be_visible()
+        expect(panel.get_by_role("list", name="Prochaines heures").get_by_role("listitem")).to_have_count(3)
+        expect(panel.get_by_role("list", name="Prochaines heures")).to_contain_text("Pluie")
         expect(panel.get_by_role("link", name=re.compile("Open-Meteo.com"))).to_have_attribute("href", "https://open-meteo.com/")
         expect(page.get_by_role("region", name="Alertes")).to_contain_text("Pluie dans")
         page.add_script_tag(content=Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text())

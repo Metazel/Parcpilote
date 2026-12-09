@@ -11,7 +11,8 @@ import { GroupsPanel } from '../components/Groups';
 import { MEET_ID } from '../../state/store';
 import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
-import { HOT_C, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
+import { HOT_C, SKY_LABEL, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
+import { WeatherGlyph } from '../components/WeatherGlyph';
 
 interface Props {
   readonly go: (tab: Tab) => void;
@@ -277,15 +278,33 @@ function WeatherPanel({ go }: { go: (tab: Tab) => void }) {
   return (
     <section class="panel weather" aria-labelledby="weather-title">
       <h2 id="weather-title">Météo du parc</h2>
-      <p>
-        {news ?? 'Pas de pluie prévue dans les trois heures.'}
-        {weather.tempC !== null && (
-          <span class="muted num">
-            {' '}
-            {Math.round(weather.tempC)} °C{weather.feelsC !== null && Math.round(weather.feelsC) !== Math.round(weather.tempC) ? `, ressenti ${Math.round(weather.feelsC)} °C` : ''}.
-          </span>
-        )}
-      </p>
+      <div class="weather-now">
+        <WeatherGlyph sky={weather.sky} night={weather.night} size={72} />
+        <div>
+          <p class="weather-sky">
+            {SKY_LABEL[weather.sky]}
+            {weather.tempC !== null && (
+              <span class="num">
+                {' '}
+                · {`${Math.round(weather.tempC)}\u00a0°C`}{weather.feelsC !== null && Math.round(weather.feelsC) !== Math.round(weather.tempC) ? ` (ressenti ${Math.round(weather.feelsC)} °C)` : ''}
+              </span>
+            )}
+          </p>
+          <p>{news ?? 'Pas de pluie prévue dans les trois heures.'}</p>
+        </div>
+      </div>
+      {weather.hours.length > 0 && (
+        <ul class="weather-hours" aria-label="Prochaines heures">
+          {weather.hours.map((h) => (
+            <li key={h.at}>
+              <span class="muted">{formatHM(h.at)}</span>
+              <WeatherGlyph sky={h.sky} size={36} label={false} />
+              <span>{SKY_LABEL[h.sky]}</span>
+              {h.feelsC !== null && <span class="muted num">{`${Math.round(h.feelsC)}\u00a0°C`}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {wet &&
         (covered.length > 0 ? (
           <ul class="waits nearby" aria-label="À l’abri près d’ici">

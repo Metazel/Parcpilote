@@ -39,6 +39,40 @@ export interface Weather {
   readonly rainStopsAt: number | null;
   /** Highest felt temperature over the next hours (°C), when given. */
   readonly maxFeelsC: number | null;
+  /** The sky now, for the picture (from the weather code, rain now taking precedence). */
+  readonly sky: Sky;
+  readonly night: boolean;
+  /** The next three hours, for a small forecast strip. */
+  readonly hours: ReadonlyArray<{ readonly at: number; readonly sky: Sky; readonly feelsC: number | null }>;
+}
+
+/** What the sky looks like, in the few kinds a picture can show. */
+export type Sky = 'clear' | 'partly' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'storm';
+
+export const SKY_LABEL: Readonly<Record<Sky, string>> = {
+  clear: 'Ensoleillé',
+  partly: 'Éclaircies',
+  cloudy: 'Nuageux',
+  fog: 'Brouillard',
+  drizzle: 'Bruine',
+  rain: 'Pluie',
+  snow: 'Neige',
+  storm: 'Orage',
+};
+
+/** WMO weather code (Open-Meteo) → sky; null for anything unexpected. */
+export function skyOf(code: unknown): Sky | null {
+  const c = int(code, 0, 99);
+  if (c === null) return null;
+  if (c === 0) return 'clear';
+  if (c <= 2) return 'partly';
+  if (c === 3) return 'cloudy';
+  if (c === 45 || c === 48) return 'fog';
+  if (c >= 51 && c <= 57) return 'drizzle';
+  if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return 'rain';
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+  if (c >= 95) return 'storm';
+  return null;
 }
 
 /** Request address: park coordinates rounded to two decimals (about 1 km). */
@@ -51,8 +85,8 @@ export function weatherUrl(at: GeoPoint): string {
     'minutely_15=precipitation',
     `forecast_minutely_15=${STEPS}`,
     'past_minutely_15=1',
-    'current=temperature_2m,apparent_temperature,precipitation',
-    'hourly=apparent_temperature',
+    'current=temperature_2m,apparent_temperature,precipitation,weather_code,is_day',
+    'hourly=apparent_temperature,weather_code',
     'forecast_hours=8',
     'timeformat=unixtime',
     'timezone=GMT',
@@ -107,7 +141,23 @@ export function parseWeather(json: unknown, now: number): Weather | null {
       if (v !== null) maxFeelsC = maxFeelsC === null ? v : Math.max(maxFeelsC, v);
     }
   }
-  return { fetchedAt: now, tempC, feelsC, rainingNow, rainEndsAt, rainStartsAt, rainStopsAt, maxFeelsC };
+  // The sky: the weather code, unless the 15-minute rain says otherwise right now.
+  const coded = skyOf(current.weather_code) ?? 'partly';
+  const sky: Sky = rainingNow && coded !== 'rain' && coded !== 'storm' && coded !== 'snow' && coded !== 'drizzle' ? 'rain' : coded;
+  const night = current.is_day === 0;
+  const hours: Array<{ at: number; sky: Sky; feelsC: number | null }> = [];
+  if (isRecord(json.hourly)) {
+    const t = arr(json.hourly.time, 48) ?? [];
+    const codes = arr(json.hourly.weather_code, 48) ?? [];
+    const feels = arr(json.hourly.apparent_temperature, 48) ?? [];
+    for (let i = 0; i < t.length && hours.length < 3; i++) {
+      const at = int(t[i], 1_500_000_000, 4_000_000_000);
+      const hs = skyOf(codes[i]);
+      if (at === null || hs === null || at * 1000 <= now) continue;
+      hours.push({ at: at * 1000, sky: hs, feelsC: num(feels[i], -50, 70) });
+    }
+  }
+  return { fetchedAt: now, tempC, feelsC, rainingNow, rainEndsAt, rainStartsAt, rainStopsAt, maxFeelsC, sky, night, hours };
 }
 
 export async function fetchWeather(fetchFn: FetchFn, at: GeoPoint, now: number): Promise<Weather | null> {

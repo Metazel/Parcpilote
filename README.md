@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.24.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.25.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -20,7 +20,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
 | Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
-| Il va pleuvoir, il fait chaud | Maintenant → **« Météo du parc »** : « Pluie dans 30 min (vers 15:30), pendant environ 45 min », « Il pleut : fin prévue dans 10 min », ou la chaleur ressentie ; pendant une averse, les attractions couvertes les plus proches (« On y va »), par forte chaleur le point d'eau le plus proche. Alerte une heure avant la pluie. Données Open-Meteo (pluie au quart d'heure, modèle AROME de Météo-France sur la France). |
+| Il va pleuvoir, il fait chaud | Maintenant → **« Météo du parc »** : une image du ciel (soleil, nuages, pluie, orage, neige, brouillard, nuit ; dessin original, avec son texte) et les trois prochaines heures en images ; « Pluie dans 30 min (vers 15:30), pendant environ 45 min », « Il pleut : fin prévue dans 10 min », ou la chaleur ressentie ; pendant une averse, les attractions couvertes les plus proches (« On y va »), par forte chaleur le point d'eau le plus proche. Alerte une heure avant la pluie. Données Open-Meteo (pluie au quart d'heure, modèle AROME de Météo-France sur la France). |
 | Toilettes, eau, faim, s'asseoir, souvenirs | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche (toilettes, eau, restauration, bancs et abris, boutiques), et l'itinéraire tracé sur la carte. Avant l'heure de départ, la boutique la plus proche est proposée. |
 | Toute la famille sur le même plan | **« Partager le plan avec le groupe »** (Plan) et **« Partager ma liste »** (Ma liste) : message avec les horaires et un lien qui ouvre la même liste sur un autre téléphone, envoyé par le partage du téléphone. Le téléphone qui reçoit le lien demande avant de changer quoi que ce soit (utiliser, ajouter à sa liste ou ignorer). |
 | Le souvenir de la journée | Maintenant → **« Carnet du jour »** : un tampon par attraction ou spectacle, les exploits du jour, le total d'attente et de marche estimées, et **« Partager notre journée »**. |
@@ -129,7 +129,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 279 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 280 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 74 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
