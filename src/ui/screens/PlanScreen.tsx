@@ -273,7 +273,7 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
     return () => {
       current = false;
     };
-  }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, catalog, resort.parks, pois]);
+  }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, persisted.visits, persisted.dayOf, catalog, resort.parks, pois]);
 
   useEffect(() => {
     let current = true;
@@ -285,7 +285,7 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
     return () => {
       current = false;
     };
-  }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, catalog, resort.parks, pois, start, sim]);
+  }, [store, day.dateKey, persisted.wishes, persisted.repeats, persisted.profile, persisted.visits, persisted.dayOf, catalog, resort.parks, pois, start, sim]);
 
   const prepareOffline = async () => {
     setOffline('Téléchargement en cours…');
@@ -324,9 +324,14 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
   const { plan, snapshot } = forecast;
   const nameOf = (id: string) => catalog.get(id)?.name ?? id;
   const opens = Object.values(snapshot.hours);
-  const wishedShows = persisted.wishes.some(([id]) => catalog.get(id)?.kind === 'show');
+  const wishedShows = persisted.wishes.some(([id]) => catalog.get(id)?.kind === 'show') || Object.keys(visit?.shows ?? {}).length > 0;
   return (
     <div>
+      {visit && resort.parks.length > 1 && (
+        <p class="hint">
+          Journée préparée : {store.dayParks(visit).map((p) => p.name).join(' et ')}. Parcs à changer dans Groupe → Préparer la visite.
+        </p>
+      )}
       <p class="banner forecast-note">
         {opens.length > 0
           ? `Ouvert de ${formatHM(Math.min(...opens.map((h) => h.open)))} à ${formatHM(Math.max(...opens.map((h) => h.close)))}, ${forecast.published ? 'horaires officiels publiés' : 'horaires habituels, à vérifier sur le site officiel'}. `
@@ -376,13 +381,20 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
             </section>
           )}
           <SimulationPanel sim={sim} onSim={setSim} />
-          {wishedShows && !resort.def.features.demo && <p class="hint">Spectacles : les séances ne sont connues que le jour même. Choisissez-les depuis Ma liste une fois sur place.</p>}
+          {wishedShows && <p class="hint">Spectacles : séances habituelles vues ces derniers jours (ou saisies dans Ma liste), à confirmer le jour J ; le plan se recale alors sur les vraies séances.</p>}
           <section class="panel" aria-labelledby="ready-title">
             <h2 id="ready-title">Avant de partir</h2>
             <ProgramVisit dateKey={day.dateKey} chosen={start} advised={advice?.advised ?? null} />
             <div class="row">
-              <button class="btn" type="button" onClick={() => go('list')}>
-                Modifier ma liste
+              <button
+                class="btn"
+                type="button"
+                onClick={() => {
+                  if (visit) store.setListDay(day.dateKey);
+                  go('list');
+                }}
+              >
+                {visit ? 'Ma liste de ce jour' : 'Modifier ma liste'}
               </button>
               <button class="btn" type="button" onClick={() => go('profile')}>
                 Groupe et repas

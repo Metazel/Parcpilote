@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.26.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.27.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -14,6 +14,8 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 | Moment | Ce que fait l'application |
 | --- | --- |
+| Je prépare une visite d'un ou plusieurs jours | **Groupe → « Préparer la visite »** : la démarche en quatre étapes, les journées de visite (jusqu'à 7) et, à Disneyland Paris, les parcs de chaque journée. Chaque journée a sa part de la liste : ce qui est dans ses parcs, sur la première journée de ce parc, ou sur une autre (« Jour », ou « Chaque jour ») ; **Ma liste → Journée** prépare la liste de chacune. |
+| Voir un spectacle | Ma liste, pour chaque spectacle : **« Au meilleur moment »** (le plan choisit la séance qui s'insère le mieux dans la journée) ou **une séance imposée** (le plan s'organise pour y être à l'heure). Pour un jour à venir : les séances habituelles, vues par l'appli ces 30 derniers jours, et celles que vous saisissez (programme, application officielle) ; le jour J, la séance imposée est recalée sur la vraie, et si elle n'existe pas, le plan choisit la meilleure et le dit. |
 | Je programme une visite à venir | **Plan → Jour** : plan prévisionnel heure par heure du jour choisi parmi les ouvertures publiées (sinon les deux semaines à venir, horaires habituels à vérifier), avec des attentes estimées d'après une journée type. La journée en cours n'est pas modifiée. **« Programmer cette visite »** garde le jour et le parc de départ sur le téléphone ; « Annuler la programmation » l'efface. |
 | Un parc ou deux | Disneyland Paris, deux parcs le même jour : **« Commencer par »** compare les deux départs (incontournables, attractions, attente) et dit lequel est conseillé ; le groupe peut en choisir un autre, et tout le plan est réorganisé (la première attraction est dans le parc choisi). **« Changer de parc vers 13:40 »** : le meilleur moment pour passer d'un parc à l'autre, après quelle étape et pour quelle première étape. Le prévisionnel montre ce qui tient dans la journée et ce qui n'y tient pas, avec la raison. |
 | Et si on partait de là, à cette heure ? | Plan → Jour → **« Simuler »** : la visite rejouée depuis l'entrée d'un parc ou depuis une attraction ou un spectacle, à l'heure choisie ; « Revenir à l'ouverture » efface la simulation. |
@@ -42,7 +44,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 - **Maintenant** : la prochaine étape sur un seul écran (marche, attente, heure d'arrivée, file conseillée), avec « Fait », « Passer » et « Signaler ».
 - **Plan** : l'itinéraire de la journée sous forme de tracé, recalculé à chaque mise à jour ; « Faire maintenant » et « Retirer » par étape.
-- **Ma liste** : attractions en « Incontournable » ou « Si possible », nombre de fois souhaité dans la journée (jusqu'à 5), séance de spectacle, filtrage automatique selon la taille du plus petit.
+- **Ma liste** : attractions en « Incontournable » ou « Si possible », nombre de fois souhaité dans la journée (jusqu'à 5), spectacles « au meilleur moment » ou à une séance imposée, journée de chaque choix quand plusieurs sont préparées, filtrage automatique selon la taille du plus petit.
 - **Carte interactive** : fond OpenStreetMap, attractions colorées selon l'attente, spectacles, restauration, toilettes et points d'eau (couches à cocher), géolocalisation avec précision, « À proximité » trié par temps de marche réel.
 - **Circuit tracé** : tout le plan du jour dessiné sur les allées, étapes numérotées, prochain tronçon mis en avant, et pour chaque tronçon la durée, la distance et les allées empruntées (« par Main Street U.S.A., … »). Itinéraire à la demande depuis votre position vers n'importe quel lieu.
 - **Groupe** : taille du groupe, enfant, Single Rider, budget Premier Access, rythme, poussette, pause déjeuner, parc de départ, Carte Facilité.
@@ -131,9 +133,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 286 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 295 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 75 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 76 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

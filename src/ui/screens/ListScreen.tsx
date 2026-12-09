@@ -12,7 +12,7 @@ import { MealPicker } from '../components/MealPicker';
 import { ProgrammeImport } from '../components/ProgrammeImport';
 import { ShareButton } from '../components/ShareButton';
 import { listLink, listText } from '../sharePlan';
-import { liveLabel, parkClass, whereLabel, waitBand } from '../format';
+import { clockOf, dayShort, liveLabel, parkClass, whereLabel, waitBand } from '../format';
 
 type ParkFilter = 'all' | ParkId;
 type TypeFilter = 'all' | RideType | 'unknown';
@@ -76,9 +76,10 @@ function RideItem({ ride }: { ride: Attraction }) {
             </label>
           ))}
         </div>
+        {current !== 'none' && <DayOfPlace id={ride.id} name={ride.name} />}
         {current !== 'none' && (
           <div class="field field-inline">
-            <label for={`times-${ride.id}`}>Nombre de fois aujourd'hui</label>
+            <label for={`times-${ride.id}`}>Nombre de fois dans la journée</label>
             <select id={`times-${ride.id}`} value={String(times)} onChange={(e) => store.setRepeat(ride.id, Number((e.target as HTMLSelectElement).value))}>
               {Array.from({ length: MAX_REPEATS }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={String(n)}>
@@ -117,21 +118,41 @@ function parseClock(v: string): number | null {
   return h < 24 && min < 60 ? h * 60 + min : null;
 }
 
-/** Manual mode: the visitor copies the sessions from the day's programme. */
-function ManualSessions({ show }: { show: Show }) {
+/** Several prepared days visit this place's park: which one it is planned on. */
+function DayOfPlace({ id, name }: { id: string; name: string }) {
   const store = useStore();
-  const { persisted, now } = useAppState();
+  useAppState();
+  const { options, chosen } = store.daysOf(id);
+  if (options.length < 2) return null;
+  return (
+    <div class="field field-inline">
+      <label for={`day-${id}`}>
+        Jour<span class="visually-hidden"> pour {name}</span>
+      </label>
+      <select id={`day-${id}`} value={chosen ?? ''} onChange={(e) => store.setDayOf(id, (e.target as HTMLSelectElement).value)}>
+        {options.map((v) => (
+          <option key={v.dateKey} value={v.dateKey}>
+            {dayShort(v.dateKey)}
+          </option>
+        ))}
+        <option value="*">Chaque jour</option>
+      </select>
+    </div>
+  );
+}
+
+/** Sessions the visitor types (programme of the day, official app): added, listed, removed. */
+function SessionsForm({ show, label, list, onAdd, onRemove }: { show: Show; label: string; list: ReadonlyArray<{ value: number; text: string }>; onAdd: (min: number) => boolean; onRemove: (value: number) => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const list = persisted.day.manualShowtimes[show.id] ?? [];
   const inputId = `session-${show.id}`;
   const errId = `${inputId}-err`;
 
   const add = (e: Event) => {
     e.preventDefault();
     const min = parseClock(value);
-    if (min === null || !store.addManualShowtime(show.id, parkWallTime(now, min))) {
-      setError('Heure non valide : saisissez une heure de séance d’aujourd’hui, par exemple 14:30.');
+    if (min === null || !onAdd(min)) {
+      setError('Heure non valide : saisissez une heure de séance, par exemple 14:30.');
       return;
     }
     setError(null);
@@ -141,7 +162,7 @@ function ManualSessions({ show }: { show: Show }) {
   return (
     <form class="manual-sessions" onSubmit={add} noValidate>
       <div class="field field-inline">
-        <label for={inputId}>Séance du programme</label>
+        <label for={inputId}>{label}</label>
         <input
           id={inputId}
           type="time"
@@ -162,11 +183,11 @@ function ManualSessions({ show }: { show: Show }) {
       {list.length > 0 && (
         <ul class="chips" aria-label={`Séances saisies pour ${show.name}`}>
           {list.map((t) => (
-            <li key={t}>
-              <span class="num">{formatHM(t)}</span>
-              <button type="button" class="chip-remove" onClick={() => store.removeManualShowtime(show.id, t)}>
+            <li key={t.value}>
+              <span class="num">{t.text}</span>
+              <button type="button" class="chip-remove" onClick={() => onRemove(t.value)}>
                 <span aria-hidden="true">×</span>
-                <span class="visually-hidden">Retirer la séance de {formatHM(t)}</span>
+                <span class="visually-hidden">Retirer la séance de {t.text}</span>
               </button>
             </li>
           ))}
@@ -176,13 +197,25 @@ function ManualSessions({ show }: { show: Show }) {
   );
 }
 
-function ShowItem({ show }: { show: Show }) {
+/**
+ * A show: not planned, « au meilleur moment » (the plan picks the session), or a session the
+ * group imposes. `dayKey`: a prepared day to come (usual sessions, to confirm), null: today.
+ */
+function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
   const store = useStore();
   const { persisted, snapshot, now, data, resort } = useAppState();
-  const sessions = snapshot?.showtimes[show.id] ?? [];
-  const picked = persisted.day.shows.find((s) => s.showId === show.id)?.start ?? null;
+  const choice = store.showChoice(show.id, dayKey);
   const name = `show-${show.id}`;
   const manual = data.mode === 'manual';
+  const typedMins = dayKey ? store.daySessions(dayKey, show.id).typed : [];
+  const sessions: Array<{ value: number; text: string; past: boolean }> =
+    dayKey === null
+      ? (snapshot?.showtimes[show.id] ?? []).map((t) => ({ value: t, text: formatHM(t), past: t - show.arriveBeforeMin.low * MINUTE < now }))
+      : (() => {
+          const { usual, typed } = store.daySessions(dayKey, show.id);
+          return [...usual, ...typed].sort((a, b) => a - b).map((m) => ({ value: m, text: clockOf(m), past: false }));
+        })();
+  const wished = persisted.wishes.some(([id]) => id === show.id);
 
   return (
     <fieldset class="item">
@@ -192,35 +225,93 @@ function ShowItem({ show }: { show: Show }) {
         <span>Arriver {show.arriveBeforeMin.low} à {show.arriveBeforeMin.high} min avant selon l'affluence</span>
       </div>
       <RemoveCustom id={show.id} name={show.name} />
-      {sessions.length === 0 ? (
-        <p class="hint">{manual ? 'Ajoutez les séances lues sur le programme du jour pour que le plan en tienne compte.' : 'Pas de séance annoncée aujourd\'hui.'}</p>
-      ) : (
-        <div class="segmented" role="radiogroup" aria-label={`Séance de ${show.name}`}>
-          <label>
-            <input type="radio" name={name} checked={picked === null} onChange={() => store.pickShow(show.id, null)} />
-            <span>Aucune</span>
+      <div class="segmented" role="radiogroup" aria-label={`Séance de ${show.name}`}>
+        <label>
+          <input type="radio" name={name} checked={choice === 'none'} onChange={() => store.setShowChoice(show.id, dayKey, 'none')} />
+          <span>Non</span>
+        </label>
+        <label>
+          <input type="radio" name={name} checked={choice === 'best'} onChange={() => store.setShowChoice(show.id, dayKey, 'best')} />
+          <span>Au meilleur moment</span>
+        </label>
+        {sessions.map((t) => (
+          <label key={t.value}>
+            <input type="radio" name={name} checked={choice === t.value} disabled={t.past} onChange={() => store.setShowChoice(show.id, dayKey, t.value)} />
+            <span class="num">{t.text}</span>
           </label>
-          {sessions.map((t) => (
-            <label key={t}>
-              <input
-                type="radio"
-                name={name}
-                checked={picked === t}
-                disabled={t - show.arriveBeforeMin.low * MINUTE < now}
-                onChange={() => store.pickShow(show.id, t)}
-              />
-              <span class="num">{formatHM(t)}</span>
-            </label>
-          ))}
-        </div>
+        ))}
+      </div>
+      <p class="hint">
+        {choice === 'best'
+          ? 'Le plan choisit la séance qui s’insère le mieux dans la journée.'
+          : sessions.length === 0
+            ? dayKey
+              ? 'Pas encore de séance connue pour ce jour : ajoutez celles du programme ou de l’application officielle, ou choisissez « Au meilleur moment » : le plan prendra les séances du jour J.'
+              : manual
+                ? 'Ajoutez les séances lues sur le programme du jour pour que le plan en tienne compte.'
+                : 'Pas de séance annoncée aujourd’hui.'
+            : typeof choice === 'number'
+              ? 'Séance imposée : le plan s’organise pour que vous y soyez à l’heure.'
+              : dayKey
+                ? 'Séances habituelles, à confirmer le jour J : le plan se recale alors sur les vraies séances.'
+                : 'Choisissez une séance, ou laissez le plan trouver la meilleure.'}
+      </p>
+      {dayKey ? (
+        <SessionsForm
+          show={show}
+          label="Séance lue sur le programme"
+          list={typedMins.map((m) => ({ value: m, text: clockOf(m) }))}
+          onAdd={(m) => store.setDaySession(dayKey, show.id, m, true)}
+          onRemove={(m) => store.setDaySession(dayKey, show.id, m, false)}
+        />
+      ) : (
+        manual && (
+          <SessionsForm
+            show={show}
+            label="Séance du programme"
+            list={(persisted.day.manualShowtimes[show.id] ?? []).map((t) => ({ value: t, text: formatHM(t) }))}
+            onAdd={(m) => store.addManualShowtime(show.id, parkWallTime(now, m))}
+            onRemove={(t) => store.removeManualShowtime(show.id, t)}
+          />
+        )
       )}
-      {manual && <ManualSessions show={show} />}
-      {!resort.def.live && sessions.length === 0 && (
+      {wished && <DayOfPlace id={show.id} name={show.name} />}
+      {!resort.def.live && sessions.length === 0 && !dayKey && (
         <button type="button" class="btn btn-small" onClick={() => store.setFreeVisit(show.id, true)}>
           Visite libre, sans séance<span class="visually-hidden"> : {show.name}</span>
         </button>
       )}
     </fieldset>
+  );
+}
+
+/** Several prepared days: which one Ma liste is prepared for. */
+function ListDayPicker() {
+  const store = useStore();
+  const { listDay, resort } = useAppState();
+  const days = store.plannedDays();
+  if (days.length === 0) return null;
+  const today = store.realDay();
+  const names = (v: (typeof days)[number]) => store.dayParks(v).map((p) => p.short ?? p.name).join(' + ');
+  const todayPlanned = days.find((v) => v.dateKey === today);
+  return (
+    <div class="field day-picker">
+      <label for="list-day">Journée</label>
+      <select id="list-day" aria-describedby="list-day-hint" value={listDay ?? ''} onChange={(e) => store.setListDay((e.target as HTMLSelectElement).value || null)}>
+        <option value="">Aujourd’hui{todayPlanned && resort.parks.length > 1 ? ` · ${names(todayPlanned)}` : ''}</option>
+        {days
+          .filter((v) => v.dateKey !== today)
+          .map((v) => (
+            <option key={v.dateKey} value={v.dateKey}>
+              {dayShort(v.dateKey)}
+              {resort.parks.length > 1 ? ` · ${names(v)}` : ''}
+            </option>
+          ))}
+      </select>
+      <p class="hint" id="list-day-hint">
+        Chaque journée préparée reprend ce que vous choisissez dans ses parcs ; « Jour » le déplace sur une autre. Ajouter ou retirer une journée : Groupe → Préparer la visite.
+      </p>
+    </div>
   );
 }
 
@@ -278,8 +369,12 @@ function AddPlace({ open }: { open: boolean }) {
 }
 
 export function ListScreen() {
-  const { catalog, persisted, resort, data } = useAppState();
-  const parks = resort.parks;
+  const store = useStore();
+  const { catalog, persisted, resort, data, listDay } = useAppState();
+  // The day prepared here (its parks only): a day to come, or today when it was prepared.
+  const dayVisit = store.visitOn(listDay ?? store.realDay());
+  const parks = dayVisit ? store.dayParks(dayVisit) : resort.parks;
+  const parkIds = parks.map((p) => p.id).join();
   const [park, setPark] = useState<ParkFilter>('all');
   const [query, setQuery] = useState('');
   const [kids, setKids] = useState(false);
@@ -292,6 +387,7 @@ export function ListScreen() {
     const byLand = new Map<string, { park: ParkId; rides: Attraction[]; shows: Show[] }>();
     for (const p of catalog.values()) {
       if (park !== 'all' && p.park !== park) continue;
+      if (!parkIds.split(',').includes(p.park)) continue;
       if (kids && graded && !forChildren(p, smallest)) continue;
       if (q && !normalizeName(p.name).includes(q)) continue;
       if (type !== 'all' && (p.kind !== 'ride' || (factsOf(p)?.type ?? 'unknown') !== type)) continue;
@@ -302,7 +398,7 @@ export function ListScreen() {
       else g.shows.push(p);
     }
     return [...byLand.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'));
-  }, [catalog, park, query, kids, graded, smallest, type]);
+  }, [catalog, park, query, kids, graded, smallest, type, parkIds]);
 
   // Types present in this park, in the referential order, and rides still without one.
   const types = useMemo(() => {
@@ -311,15 +407,24 @@ export function ListScreen() {
     return { known: RIDE_TYPES.filter((t) => seen.has(t)), unknown: seen.has('unknown') };
   }, [catalog]);
 
-  const mustCount = persisted.wishes.filter(([, p]) => p === 'must').length;
+  // A prepared day counts its own share of the list.
+  const mine = dayVisit
+    ? persisted.wishes.filter(([id]) => {
+        const c = store.daysOf(id).chosen;
+        return c === '*' || c === dayVisit.dateKey;
+      })
+    : persisted.wishes;
+  const mustCount = mine.filter(([, p]) => p === 'must').length;
+  const n = mine.length;
 
   return (
     <div>
-      <h1>Ma liste</h1>
+      <h1>{listDay ? `Ma liste : ${dayShort(listDay)}` : 'Ma liste'}</h1>
+      <ListDayPicker />
       <p class="muted">
-        {persisted.wishes.length === 0
-          ? 'Marquez ce que vous voulez faire. Les incontournables passent en priorité.'
-          : `${persisted.wishes.length} ${persisted.wishes.length > 1 ? 'attractions choisies' : 'attraction choisie'}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}{' '}
+        {n === 0
+          ? 'Marquez ce que vous voulez faire : attractions, et spectacles à une séance choisie ou « au meilleur moment ». Les incontournables passent en priorité.'
+          : `${n} choix (attractions et spectacles)${dayVisit ? ' ce jour-là' : ''}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}{' '}
         <ExternalLink href={resort.def.site}>Site officiel de {resort.def.name}</ExternalLink>
       </p>
       {persisted.wishes.length > 0 && (
@@ -401,7 +506,7 @@ export function ListScreen() {
               <RideItem key={r.id} ride={r} />
             ))}
             {g.shows.map((s) => (
-              <ShowItem key={s.id} show={s} />
+              <ShowItem key={s.id} show={s} dayKey={listDay} />
             ))}
           </div>
         </section>

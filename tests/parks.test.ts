@@ -209,6 +209,18 @@ describe('AppStore across parks', () => {
     return s;
   };
 
+  it('keeps today’s sessions as the usual ones of the days to come', async () => {
+    const store = make(new MemoryStorage(), routeFetch(asterixRoutes), () => at(10));
+    store.saveProfile({ ...DEFAULT_PROFILE, lunch: { ...DEFAULT_PROFILE.lunch, enabled: false } });
+    await store.setDestination('asterix');
+    expect(store.getState().persisted.seenShows.asterix).toEqual({ 'api-dauphins': { dateKey: '2026-10-22', mins: [14 * 60] } });
+    const later = '2026-10-29';
+    expect(store.daySessions(later, 'api-dauphins')).toEqual({ usual: [14 * 60], typed: [] });
+    store.setShowChoice('api-dauphins', null, 'best');
+    const f = (await store.forecast(later))!;
+    expect(f.plan.steps.find((x) => x.targetId === 'api-dauphins')?.startAt).toBe(Date.parse('2026-10-29T14:00:00+01:00'));
+  });
+
   it('switches park, keeps each list and plans with live data', async () => {
     const storage = new MemoryStorage();
     const store = make(storage, routeFetch(asterixRoutes), () => at(10));

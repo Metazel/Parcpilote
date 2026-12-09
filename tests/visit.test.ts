@@ -94,7 +94,7 @@ describe('the programmed visit, on its day', () => {
     expect(s.visitWaiting()).toMatchObject({ dateKey: today, startPark: null, advised: 'daw', started: false });
     // Before « On commence », the plan starts from the advised park's gates.
     expect(s.currentPosition().key).toBe('gate-daw');
-    expect(loadState(storage, clock.t).visit).toMatchObject({ advised: 'daw' });
+    expect(loadState(storage, clock.t).visits[0]).toMatchObject({ advised: 'daw' });
     // Position kept on the phone: far away, nothing; at the gates, « on commence ? ».
     s.setUseGps(true);
     s.updateGps(48.9, 2.5);
@@ -105,11 +105,11 @@ describe('the programmed visit, on its day', () => {
     // The group would rather start with the other park.
     s.startVisit('dlp');
     expect(s.visitWaiting()).toBeNull();
-    expect(s.getState().persisted.visit).toMatchObject({ startPark: 'dlp', started: true });
+    expect(s.getState().persisted.visits[0]).toMatchObject({ startPark: 'dlp', started: true });
     expect(s.getState().persisted.profile?.startPark).toBe('dlp');
     expect(s.getState().alerts.some((a) => a.text.startsWith('C’est parti : la visite commence par Disneyland Park'))).toBe(true);
     // The next day, the visit is gone.
-    expect(loadState(storage, clock.t + 24 * 60 * MINUTE).visit).toBeNull();
+    expect(loadState(storage, clock.t + 24 * 60 * MINUTE).visits).toEqual([]);
   });
 
   it('refuses odd visits, and drops broken ones when reading them back', async () => {
@@ -117,15 +117,20 @@ describe('the programmed visit, on its day', () => {
     const { s, storage } = await dlp(clock);
     s.programVisit('2020-01-01', null, null);
     s.programVisit(parkDateKey(clock.t), 'nowhere', null);
-    expect(s.getState().persisted.visit).toBeNull();
-    s.programVisit(parkDateKey(clock.t + 24 * 60 * MINUTE), 'dlp', 'daw');
+    expect(s.getState().persisted.visits).toEqual([]);
+    const tomorrow = parkDateKey(clock.t + 24 * 60 * MINUTE);
+    s.programVisit(tomorrow, 'dlp', 'daw');
     expect(s.visitWaiting()).toBeNull(); // tomorrow
     const raw = JSON.parse(storage.getItem('parcpilote:v1')!) as Record<string, unknown>;
-    for (const bad of [{ dest: 'x' }, { started: 'yes' }, { startPark: '<b>' }, { dateKey: 'demain' }]) {
-      storage.setItem('parcpilote:v1', JSON.stringify({ ...raw, visit: { ...(raw.visit as object), ...bad } }));
-      expect(loadState(storage, clock.t).visit).toBeNull();
+    const good = (raw.visits as object[])[0]!;
+    for (const bad of [{ dest: 'x' }, { started: 'yes' }, { startPark: '<b>' }, { dateKey: 'demain' }, { parks: ['<b>'] }, { shows: { 'dlp-show-parade': 1440 } }, { sessions: { 'dlp-show-parade': ['14:00'] } }, { applied: 1 }]) {
+      storage.setItem('parcpilote:v1', JSON.stringify({ ...raw, visits: [{ ...good, ...bad }] }));
+      expect(loadState(storage, clock.t).visits).toEqual([]);
     }
-    s.cancelVisit();
-    expect(s.getState().persisted.visit).toBeNull();
+    // A visit stored by 0.26 (one visit, no parks or shows) is read as a prepared day.
+    storage.setItem('parcpilote:v1', JSON.stringify({ ...raw, visits: undefined, visit: { dest: 'dlp', dateKey: tomorrow, startPark: 'dlp', advised: null, started: false } }));
+    expect(loadState(storage, clock.t).visits).toEqual([{ dest: 'dlp', dateKey: tomorrow, startPark: 'dlp', advised: null, started: false, parks: [], shows: {}, sessions: {}, applied: false }]);
+    s.cancelVisit(tomorrow);
+    expect(s.getState().persisted.visits).toEqual([]);
   });
 });

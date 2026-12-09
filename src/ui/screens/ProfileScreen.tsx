@@ -6,6 +6,8 @@ import { useAppState, useStore } from '../context';
 import { DESTINATIONS, type DestinationDef } from '../../data/destinations';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL } from '../format';
 import { ExternalLink } from '../components/ExternalLink';
+import { PrepareVisit } from '../components/PrepareVisit';
+import type { Tab } from '../context';
 
 const PACES: ReadonlyArray<{ value: Pace; label: string }> = [
   { value: 'slow', label: 'Tranquille' },
@@ -417,7 +419,7 @@ function DataSettings() {
   );
 }
 
-export function ProfileScreen({ onboarding, onDone }: { onboarding: boolean; onDone: () => void }) {
+export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: boolean; onDone: () => void; go?: ((tab: Tab) => void) | null }) {
   const store = useStore();
   const { persisted, resort } = useAppState();
   const features = resort.def.features;
@@ -461,6 +463,7 @@ export function ProfileScreen({ onboarding, onDone }: { onboarding: boolean; onD
       <h1>{onboarding ? 'Votre groupe' : 'Groupe et réglages'}</h1>
       {onboarding && <p class="muted">Quelques réglages pour calculer un itinéraire adapté à votre groupe. Tout reste sur ce téléphone.</p>}
       <DestinationPicker onboarding={onboarding} />
+      <PrepareVisit go={onboarding ? null : go} />
       <form onSubmit={submit} noValidate>
         {errors.length > 0 && (
           <div role="alert" class="banner banner-error">

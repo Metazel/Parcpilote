@@ -3525,3 +3525,45 @@ textarea {
   border-width: 2px;
   border-color: var(--brass);
 }
+
+/* Groupe → « Préparer la visite » */
+.prepare-steps {
+  padding-left: 1.3rem;
+  margin: 0.5rem 0 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.prepared-days {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.prepared-day {
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--brass);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.prepared-day-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.day-parks {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.day-parks legend {
+  font-size: 0.9rem;
+  margin-bottom: 0.2rem;
+}
+.day-parks .toggle {
+  margin: 0.15rem 0;
+}
+.add-day {
+  align-items: flex-end;
+}

@@ -246,7 +246,7 @@ export interface PlanStep {
 }
 
 /** `repeat`: planned at least once, but not as many times as wished. */
-export type UnplannedReason = 'closed' | 'height' | 'time' | 'done' | 'repeat';
+export type UnplannedReason = 'closed' | 'height' | 'time' | 'done' | 'repeat' | 'session';
 
 /** A fixed step the plan cannot honour: over, too late, or clashing with another fixed step. */
 export interface DroppedAnchor {

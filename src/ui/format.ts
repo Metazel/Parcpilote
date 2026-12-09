@@ -44,6 +44,7 @@ export const REASON_LABEL: Readonly<Record<UnplannedReason, string>> = {
   time: 'Plus assez de temps',
   done: 'Déjà faite',
   repeat: 'Pas le temps de la refaire autant de fois',
+  session: 'Plus de séance annoncée ce jour-là',
 };
 
 /** "2e fois" label for repeated rides; empty for a first ride. */
@@ -113,3 +114,15 @@ export function liveLabel(live: LiveAttraction | undefined): string {
 }
 
 export { formatHM };
+
+const SHORT_DAY = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', day: 'numeric', month: 'short' });
+
+/** « sam. 12 déc. » for a day key (YYYY-MM-DD). */
+export function dayShort(dateKey: string): string {
+  return SHORT_DAY.format(new Date(`${dateKey}T12:00:00Z`));
+}
+
+/** « 14:30 » for a minute of the day. */
+export function clockOf(min: number): string {
+  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+}
