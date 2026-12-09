@@ -13,6 +13,7 @@ import { Glyph } from '../components/Glyph';
 import { ExternalLink } from '../components/ExternalLink';
 import { HOT_C, SKY_LABEL, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
 import { WeatherGlyph } from '../components/WeatherGlyph';
+import { VisitStartCard } from '../components/Visit';
 
 interface Props {
   readonly go: (tab: Tab) => void;
@@ -658,6 +659,7 @@ export function NowScreen({ go, report }: Props) {
   return (
     <div class="now-layout">
       <div class="now-main">
+      <VisitStartCard />
       <PauseBanner />
       <FreeTimePanel />
       {first ? (

@@ -81,6 +81,8 @@ export const LUNCH_SLACK_MIN = 60;
 
 const WEIGHT_SCALE = 10_000;
 const MISSED_ANCHOR_PENALTY = 1e9;
+/** Weighs more than any number of rides: a plan starting in another park than chosen loses. */
+const FIRST_PARK_PENALTY = 1e8;
 /**
  * A show reached with less margin than wanted is kept (« on y va quand même ») as long as the
  * group gets there this many minutes before it starts; each minute short weighs like a ride
@@ -138,6 +140,8 @@ export interface PlanInput {
   readonly previousNextId?: string | undefined;
   /** Ride the user explicitly asked to do next ("Faire maintenant"). */
   readonly forcedNextId?: string | undefined;
+  /** Park the day starts in (chosen or advised): the first ride is taken there when possible. */
+  readonly firstPark?: ParkId | null | undefined;
   /** When the group leaves the park (it must be off every ride by then); null: at closing. */
   readonly leaveAt?: number | null | undefined;
   /** Ride id → busiest typical wait (minutes), when known: estimates waits not posted yet. */
@@ -558,7 +562,10 @@ class Simulator {
 
     const elapsedMin = (t - now) / MINUTE;
     const walkTotal = steps.reduce((s, x) => s + x.walkMin, 0);
-    const score = weight * WEIGHT_SCALE - elapsedMin - 0.1 * walkTotal - othersIdle * OTHERS_IDLE_PENALTY_MIN - missed * MISSED_ANCHOR_PENALTY - short * SHORT_MARGIN_PENALTY;
+    // The group chose (or was advised) the park to start with: the first ride is there.
+    const firstRide = this.input.firstPark ? steps.find((x) => x.kind === 'ride' || x.kind === 'pa') : undefined;
+    const elsewhere = firstRide !== undefined && firstRide.position.park !== this.input.firstPark ? FIRST_PARK_PENALTY : 0;
+    const score = weight * WEIGHT_SCALE - elapsedMin - 0.1 * walkTotal - othersIdle * OTHERS_IDLE_PENALTY_MIN - missed * MISSED_ANCHOR_PENALTY - short * SHORT_MARGIN_PENALTY - elsewhere;
     return { steps, score, weight, elapsedMin, feasible: missed === 0, missed, short, skipped, stepOf };
   }
 }
@@ -851,8 +858,26 @@ function solve(input: PlanInput, prep: Prepared, forcedId?: string, noDetour = f
   const sim = newSimulator(input, prep, noDetour);
   const candidates = withEasyGuess(sim, input, prep.candidates);
   const forced = forcedId === undefined ? undefined : candidates.find((c) => c.ride.id === forcedId);
-  const seq = improve(sim, construct(sim, input, candidates, prep.anchors, forced), candidates, forced !== undefined);
-  return sim.run(seq);
+  let seq = construct(sim, input, candidates, prep.anchors, forced);
+  let lock = forced !== undefined;
+  // The day starts in a chosen park: bring the best ride of that park to the front, then keep it.
+  if (!lock && input.firstPark) {
+    const first = seq.find((it): it is RideItem => it.kind !== 'anchor');
+    if (first && first.ride.park !== input.firstPark) {
+      let best: { seq: Item[]; score: number } | null = null;
+      for (const it of [...seq.filter((x): x is RideItem => x.kind !== 'anchor'), ...candidates.filter((c) => !seq.includes(c))]) {
+        if (it.ride.park !== input.firstPark) continue;
+        const trial = [it, ...seq.filter((x) => x !== it)];
+        const score = sim.run(trial).score;
+        if (!best || score > best.score) best = { seq: trial, score };
+      }
+      if (best) {
+        seq = best.seq;
+        lock = true;
+      }
+    }
+  }
+  return sim.run(improve(sim, seq, candidates, lock));
 }
 
 function toPlan(input: PlanInput, prep: Prepared, res: SimResult): Plan {
@@ -950,7 +975,9 @@ export function computePlan(input: PlanInput): Plan {
   // Stability: keep the previous next ride unless switching saves enough.
   const prevId = input.previousNextId;
   const firstRide = best.steps.find((s) => s.kind !== 'easy-book');
-  if (prevId && firstRide && firstRide.targetId !== prevId && prep.candidates.some((c) => c.ride.id === prevId)) {
+  const prevRide = prep.candidates.find((c) => c.ride.id === prevId);
+  // …unless it is in another park than the one the day starts in.
+  if (prevId && firstRide && firstRide.targetId !== prevId && prevRide && (!input.firstPark || prevRide.ride.park === input.firstPark)) {
     const kept = solve(input, prep, prevId);
     if (kept.feasible && kept.weight >= best.weight && kept.elapsedMin - best.elapsedMin <= HYSTERESIS_MIN) {
       return toPlan(input, prep, kept);

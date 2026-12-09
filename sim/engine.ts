@@ -1,5 +1,5 @@
 import { haversineM } from '../src/domain/geo';
-import { MINUTE, formatHM, parkWallTime } from '../src/domain/time';
+import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../src/domain/time';
 import type { GroupProfile, MealSlot, PlanStep, Position, Priority } from '../src/domain/types';
 import type { FetchFn } from '../src/data/themeparks';
 import { DEFAULT_PROFILE, type StorageLike } from '../src/state/storage';
@@ -381,6 +381,11 @@ export class Sim {
     // Live: what happens during the step (other events) is replayed at its end.
     await this.advance(end);
     const current = this.store.getState().plan?.steps.find((x) => x.targetId === step.targetId && x.kind === step.kind) ?? step;
+    // Invariant: the day's first ride is in the park the programmed visit started with.
+    if (this.startPark && current.kind === 'ride' && this.store.getState().persisted.day.done.length === 0) {
+      if (current.position.park !== this.startPark) this.find('bug', `Première attraction (${current.name}) hors du parc choisi pour commencer.`);
+      else this.find('succes', `Visite programmée : première attraction dans le parc conseillé (${current.name}).`);
+    }
     this.store.completeStep(current);
     await this.advance(this.clock.t);
     const place = this.store.getState().catalog.get(step.targetId);
@@ -388,6 +393,9 @@ export class Sim {
     this.timeline.push({ from: arrive - walk * MINUTE, to: end, name: step.name });
     this.log('etape', `${step.name} (${detail}) : ${formatHM(arrive)} → ${formatHM(end)}, ${walk} min à pied.`);
   }
+
+  /** Park the programmed visit started with (several parks), checked against the first ride. */
+  private startPark: string | null = null;
 
   async run(): Promise<Outcome> {
     const s = this.sc;
@@ -404,6 +412,16 @@ export class Sim {
     }
     await s.setup?.(this.ctx());
     for (const [id, hhmm] of s.shows) this.store.pickShow(id, this.at(hhmm));
+    // Several parks: the group prepared its day ahead (advice), and starts at the entrance.
+    const day = parkDateKey(this.clock.t);
+    const advice = await this.store.startAdvice(day);
+    if (advice) {
+      const names = (id: string) => this.store.getState().resort.parks.find((p) => p.id === id)?.name ?? id;
+      this.store.programVisit(day, null, advice.advised);
+      this.log('appli', `Visite programmée : l’appli conseille de commencer par ${names(advice.advised)} (${advice.options.map((o) => `${names(o.park)} : ${o.mustPlanned}/${o.mustTotal} incontournables, ${o.waitMin} min d’attente`).join(' ; ')}).`);
+      this.store.startVisit();
+      this.startPark = advice.advised;
+    }
     await this.advance(this.clock.t);
     const plan0 = this.store.getState().plan;
     this.log('arrivee', `Arrivée ${s.arrive}. Plan initial : ${plan0?.steps.length ?? 0} étapes, ${plan0?.totals.mustPlanned ?? 0}/${plan0?.totals.mustTotal ?? 0} incontournables, ${plan0?.totals.waitMin ?? 0} min d'attente prévues.`);

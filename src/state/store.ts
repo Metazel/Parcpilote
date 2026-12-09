@@ -36,6 +36,7 @@ import {
   PAUSE_KINDS,
   type PauseKind,
   type PersistedState,
+  type PlannedVisit,
   type Settings,
   STORAGE_KEY,
   type StorageLike,
@@ -114,6 +115,8 @@ export interface AppState {
   /** Weather at the park (Open-Meteo), or null: not fetched, demo day, or too old. */
   readonly weather: Weather | null;
   readonly gpsAccuracyM: number | null;
+  /** The phone is at the entrance of a park of the programmed visit, not yet started (park id). */
+  readonly arrivalAt: string | null;
   /** OpenStreetMap footways and service points. */
   readonly osm: { readonly status: 'loading' | 'ok' | 'unavailable'; readonly fetchedAt: number | null };
   readonly graph: WalkGraph | null;
@@ -147,8 +150,47 @@ export interface Forecast {
   readonly published: boolean;
   readonly snapshot: LiveSnapshot;
   readonly plan: Plan;
-  /** When to be at the gates. */
+  /** When to be at the gates (null for a simulation from a place in the park). */
   readonly arriveBy: number | null;
+  /** Park the day starts in. */
+  readonly startPark: ParkId;
+  /** Where and when the simulation starts, when not at the gates at opening. */
+  readonly from: { readonly label: string; readonly at: number } | null;
+  /** When the plan goes from one park to the other. */
+  readonly switches: readonly ParkSwitch[];
+}
+
+/** A change of park in a plan: leave after `after`, walk between the gates, first step there. */
+export interface ParkSwitch {
+  readonly at: number;
+  readonly from: ParkId;
+  readonly to: ParkId;
+  readonly after: string | null;
+  readonly next: string;
+}
+
+/** Where a simulation starts: a park's gates, or a place, at a time of day (minutes). */
+export interface SimStart {
+  readonly key: string;
+  readonly atMin: number;
+}
+
+/** Which park to start with: each option's forecast, the advised one first. */
+export interface StartAdvice {
+  readonly advised: ParkId;
+  readonly options: ReadonlyArray<{ readonly park: ParkId; readonly mustPlanned: number; readonly mustTotal: number; readonly rides: number; readonly waitMin: number; readonly endAt: number | null }>;
+}
+
+/** Park changes along a plan's steps (meals taken where the group stands do not count). */
+export function parkSwitches(steps: readonly PlanStep[]): ParkSwitch[] {
+  const out: ParkSwitch[] = [];
+  let prev: PlanStep | null = null;
+  for (const s of steps) {
+    if (s.targetId === '') continue;
+    if (prev && prev.position.park !== s.position.park) out.push({ at: prev.endAt, from: prev.position.park, to: s.position.park, after: prev.name, next: s.name });
+    prev = s;
+  }
+  return out;
 }
 
 /** A route to draw: along footways when the network is known, else a straight estimate. */
@@ -240,6 +282,8 @@ export interface FreeTime {
 }
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
+/** The phone this close to a park's gates is « at the entrance » of a programmed visit. */
+const ARRIVAL_RADIUS_M = 300;
 
 /** A failed reading of the rides' own documents is tried again after this long. */
 const ENTITY_FACTS_RETRY_MS = 6 * 3_600_000;
@@ -302,6 +346,7 @@ export class AppStore {
       alerts: [],
       forcedNextId: null,
       gps: null,
+      arrivalAt: null,
       gpsAccuracyM: null,
       osm: { status: 'loading', fetchedAt: null },
       graph: null,
@@ -811,7 +856,8 @@ export class AppStore {
     if (this.state.gps) return { ...this.state.gps, key: 'gps' };
     if (day.position) return day.position;
     const parks = this.state.resort.parks;
-    const park = parks.find((p) => p.id === profile?.startPark) ?? parks[0];
+    const planned = this.plannedStartPark(parkDateKey(this.deps.realNow()));
+    const park = parks.find((p) => p.id === (planned ?? profile?.startPark)) ?? parks[0];
     if (park) return { ...park.entrance, park: park.id, key: `gate-${park.id}` };
     const c = this.def.center ?? { lat: 48.87, lon: 2.777 };
     return { ...c, park: this.def.id, key: `gate-${this.def.id}` };
@@ -896,6 +942,8 @@ export class AppStore {
       forcedNextId,
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
       leaveAt: this.leaveAt(),
+      // A programmed visit of several parks: the day's first ride is in the park chosen or advised.
+      firstPark: this.state.resort.parks.length > 1 && persisted.day.done.length === 0 ? this.plannedStartPark(this.realDay()) : null,
     };
     return input;
   }
@@ -1944,19 +1992,24 @@ export class AppStore {
    * Plan of a day to come, from the gates at opening, with typical waits. Pure preview: the
    * day in progress (done, skipped, position, meals taken) is neither read nor changed.
    */
-  async forecast(dateKey: string): Promise<Forecast | null> {
+  async forecast(dateKey: string, opts: { readonly startPark?: ParkId | null; readonly from?: SimStart | null } = {}): Promise<Forecast | null> {
     const { persisted, catalog, resort } = this.state;
     const profile = persisted.profile;
     if (!profile || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || resort.parks.length === 0) return null;
     const opening = this.state.openings.find((o) => o.dateKey === dateKey) ?? null;
-    const snapshot = forecastSnapshot(this.def, catalog, resort.parks, dateKey, opening?.hours ?? null);
-    const park = snapshot.parks.find((p) => p.id === profile.startPark) ?? snapshot.parks[0];
+    const base = forecastSnapshot(this.def, catalog, resort.parks, dateKey, opening?.hours ?? null);
+    const startId = opts.startPark ?? this.plannedStartPark(dateKey) ?? profile.startPark;
+    const park = base.parks.find((p) => p.id === startId) ?? base.parks[0];
     if (!park) return null;
+    // A simulation from a place, at a time of day: the plan starts there and then.
+    const from = opts.from ? this.simStart(dateKey, opts.from, base) : null;
+    if (opts.from && !from) return null;
+    const snapshot = from ? { ...base, fetchedAt: from.at } : base;
     const emhAccess = profile.emhAccess && this.def.features.emh;
     const input: PlanInput = {
       now: snapshot.fetchedAt,
-      position: { ...park.entrance, park: park.id },
-      positionKey: `gate-${park.id}`,
+      position: from ? from.position : { ...park.entrance, park: park.id },
+      positionKey: from ? from.key : `gate-${park.id}`,
       catalog,
       snapshot,
       profile: { ...profile, easyAccess: profile.easyAccess && this.def.features.easyAccess, emhAccess },
@@ -1973,9 +2026,125 @@ export class AppStore {
       reentryMin: this.def.dining.reentryMin,
       corrections: {},
       easyAccessReservation: null,
+      typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
+      leaveAt: profile.leaveAtMin === null ? null : parkWallTime(snapshot.fetchedAt, profile.leaveAtMin),
+      firstPark: from || resort.parks.length < 2 ? null : park.id,
     };
     const plan = await (this.deps.planner ? this.deps.planner.plan(input).catch(() => computePlan({ ...input, network: this.network() })) : Promise.resolve(computePlan({ ...input, network: this.network() })));
-    return { dateKey, published: opening !== null, snapshot, plan, arriveBy: arrivalAdvice(snapshot, emhAccess) };
+    const startPark = from ? from.position.park : park.id;
+    return { dateKey, published: opening !== null, snapshot, plan, arriveBy: from ? null : arrivalAdvice(snapshot, emhAccess), startPark, from: from ? { label: from.label, at: from.at } : null, switches: parkSwitches(plan.steps) };
+  }
+
+  /** Places a simulation can start from: each park's gates, then the attractions and shows. */
+  simStarts(): Array<{ readonly key: string; readonly label: string }> {
+    const gates = this.state.resort.parks.map((p) => ({ key: `gate-${p.id}`, label: `Entrée de ${p.name}` }));
+    const places = [...this.state.catalog.values()]
+      .filter((p) => p.kind === 'ride' || p.kind === 'show')
+      .map((p) => ({ key: p.id, label: p.name }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    return [...gates, ...places];
+  }
+
+  /** Resolves a simulation start; null when the place is unknown or the park closed then. */
+  private simStart(dateKey: string, from: SimStart, snapshot: LiveSnapshot): { position: Position; key: string; label: string; at: number } | null {
+    if (!Number.isInteger(from.atMin) || from.atMin < 0 || from.atMin >= 24 * 60) return null;
+    const at = parkWallTime(dateRef(dateKey), from.atMin);
+    const gate = this.state.resort.parks.find((p) => `gate-${p.id}` === from.key);
+    const place = gate ? null : this.state.catalog.get(from.key);
+    const position: Position | null = gate ? { ...gate.entrance, park: gate.id } : place ? { lat: place.lat, lon: place.lon, park: place.park } : null;
+    if (!position) return null;
+    const hours = snapshot.hours[position.park];
+    if (!hours || at >= hours.close) return null;
+    return { position, key: gate ? from.key : `sim-${from.key}`, label: gate ? `Entrée de ${gate.name}` : place!.name, at: Math.max(at, hours.open) };
+  }
+
+  /**
+   * Several parks: which one to start with. Each start is planned over the whole day; the one
+   * that fits the most « incontournables », then the most rides, then the least waiting, wins.
+   */
+  async startAdvice(dateKey: string): Promise<StartAdvice | null> {
+    const parks = this.state.resort.parks;
+    if (parks.length < 2) return null;
+    const options: Array<StartAdvice['options'][number]> = [];
+    for (const p of parks) {
+      const f = await this.forecast(dateKey, { startPark: p.id });
+      if (!f || !f.snapshot.hours[p.id]) continue;
+      const t = f.plan.totals;
+      options.push({ park: p.id, mustPlanned: t.mustPlanned, mustTotal: t.mustTotal, rides: f.plan.steps.filter((x) => x.kind === 'ride').length, waitMin: t.waitMin, endAt: f.plan.steps.at(-1)?.endAt ?? null });
+    }
+    // A single park open that day: nothing to choose.
+    if (options.length < 2) return null;
+    const ranked = [...options].sort((a, b) => b.mustPlanned - a.mustPlanned || b.rides - a.rides || a.waitMin - b.waitMin || (a.endAt ?? 0) - (b.endAt ?? 0));
+    return { advised: ranked[0]!.park, options: ranked };
+  }
+
+  // ---- programmed visit -------------------------------------------------------
+
+  /** The visitor's calendar day (a visit is a real day, whatever the demo clock shows). */
+  private realDay(): string {
+    return parkDateKey(this.deps.realNow());
+  }
+
+  /** The programmed visit of this park, when its day is `dateKey`. */
+  visitOn(dateKey: string): PlannedVisit | null {
+    const v = this.state.persisted.visit;
+    return v && v.dest === this.def.id && v.dateKey === dateKey ? v : null;
+  }
+
+  /** Park the programmed visit of that day starts with (chosen, else advised), or null. */
+  plannedStartPark(dateKey: string): ParkId | null {
+    const v = this.visitOn(dateKey);
+    const id = v ? (v.startPark ?? v.advised) : null;
+    return id && this.state.resort.parks.some((p) => p.id === id) ? id : null;
+  }
+
+  /** Programs the visit of a day (replaces any other); `startPark` null: follow the advice. */
+  programVisit(dateKey: string, startPark: ParkId | null, advised: ParkId | null): void {
+    const known = (id: ParkId | null) => id === null || this.state.resort.parks.some((p) => p.id === id);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < this.realDay() || !known(startPark) || !known(advised)) return;
+    this.persist({ visit: { dest: this.def.id, dateKey, startPark, advised, started: false } });
+    if (dateKey === this.realDay()) this.recompute();
+  }
+
+  cancelVisit(): void {
+    this.persist({ visit: null });
+    this.set({ arrivalAt: null });
+  }
+
+  /** Today's programmed visit, waiting for « On commence ». */
+  visitWaiting(): PlannedVisit | null {
+    const v = this.visitOn(this.realDay());
+    return v && !v.started ? v : null;
+  }
+
+  /**
+   * « On commence » at the entrance: the group starts with `parkId` (default: the park chosen or
+   * advised), from its gates, and the day runs live.
+   */
+  startVisit(parkId?: ParkId): void {
+    const v = this.visitWaiting();
+    const profile = this.state.persisted.profile;
+    const id = parkId ?? this.plannedStartPark(this.realDay()) ?? profile?.startPark;
+    const park = this.state.resort.parks.find((p) => p.id === id);
+    if (!v || !park || !profile) return;
+    const at = this.state.gps && this.state.gps.park === park.id ? { ...this.state.gps, key: 'gps' } : { ...park.entrance, park: park.id, key: `gate-${park.id}` };
+    this.persist({ visit: { ...v, startPark: park.id, started: true }, profile: { ...profile, startPark: park.id } });
+    this.patchDay({ position: at });
+    this.set({ arrivalAt: null });
+    this.pushAlert(`visit-start:${v.dateKey}`, 'info', `C’est parti : la visite commence par ${park.name}. Le plan suit maintenant les attentes en direct.`);
+    this.recompute();
+  }
+
+  /** Before « On commence »: the phone near a park's gates is noticed (position kept on the phone). */
+  private noticeArrival(point: { lat: number; lon: number }): void {
+    const v = this.visitWaiting();
+    if (!v) return;
+    // The nearest gates (two parks' gates may face each other), when close enough.
+    const near = [...this.state.resort.parks].sort((a, b) => haversineM(point, a.entrance) - haversineM(point, b.entrance)).find((p) => haversineM(point, p.entrance) <= ARRIVAL_RADIUS_M);
+    if (near && this.state.arrivalAt !== near.id) {
+      this.set({ arrivalAt: near.id });
+      this.pushAlert(`visit-arrival:${v.dateKey}`, 'info', `Vous êtes à l’entrée de ${near.name} : on commence la visite ?`, true);
+    }
   }
 
   /** Downloads what a visit needs without network (walkways, services); true when ready. */
@@ -2069,6 +2238,7 @@ export class AppStore {
   updateGps(lat: number, lon: number, accuracyM: number | null = null): void {
     if (!this.state.persisted.settings.useGps) return;
     const point = { lat, lon };
+    this.noticeArrival(point);
     let best: Position | null = null;
     let bestD = Infinity;
     for (const place of this.state.catalog.values()) {

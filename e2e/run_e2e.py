@@ -685,6 +685,60 @@ def run_visit(browser: Browser) -> None:
     prep()
     ctx.close()
 
+    # The phone stands at Disney Adventure World's gates (position emulated, kept on the phone).
+    ctx, page, errors = new_page(browser, live_mock=True, bypass_csp=True, geolocation={"latitude": 48.8682, "longitude": 2.7796}, permissions=["geolocation"])
+    # Both parks open that day (the shared mock leaves Disney Adventure World's calendar empty).
+    daw_hours = json.dumps({"schedule": [{"date": "2026-10-22", "type": "OPERATING", "openingTime": "2026-10-22T09:30:00+02:00", "closingTime": "2026-10-22T21:00:00+02:00"}]})
+    ctx.route("**/entity/p-daw/schedule", lambda route: route.fulfill(status=200, body=daw_hours, content_type="application/json", headers={"access-control-allow-origin": "*"}))
+
+    @scenario("Visite programmée sur deux parcs : parc conseillé, choix forcé, changement de parc, simulation, démarrage à l'entrée (RGAA)")
+    def programmed():
+        page.clock.set_fixed_time(datetime(2026, 10, 22, 7, 30, tzinfo=PARIS))
+        onboard(page, child_cm=None, budget=0)
+        for name in ("Peter Pan's Flight", "Big Thunder Mountain", "Crush's Coaster", "The Twilight Zone Tower of Terror"):
+            set_priority(page, name, "Incontournable")
+        tab(page, "Plan")
+        day = page.locator("#plan-day option", has_text="jeudi 22 octobre").first.get_attribute("value")
+        page.get_by_label("Jour", exact=True).select_option(value=day)
+        advice = page.get_by_role("region", name="Par quel parc commencer ?")
+        expect(advice).to_contain_text("Je vous conseille de commencer par")
+        radios = advice.get_by_role("radiogroup", name="Commencer par").get_by_role("radio") if advice.get_by_role("radiogroup").count() else advice.get_by_role("radio")
+        expect(radios).to_have_count(2)
+        expect(page.locator("section.start-card")).to_contain_text("Changer de parc vers")
+        # The group forces the other park: the day is organised again.
+        other = advice.locator("label.choice", has=page.locator("input:not(:checked)"))
+        other_name = other.locator("strong").inner_text()
+        other.locator("input").check()
+        expect(advice).to_contain_text(f"Vous avez choisi de commencer par {other_name}")
+        # Simulation from a place, at a time of day.
+        sim = page.get_by_role("region", name="Simuler la visite")
+        sim.get_by_label("Point de départ").select_option(label="Phantom Manor")
+        sim.get_by_label("Heure").fill("14:00")
+        sim.get_by_role("button", name="Simuler").click()
+        expect(page.locator("#start-title")).to_have_text("Simulation depuis Phantom Manor, à 14:00")
+        check_axe(page, "visite programmée : conseil, simulation")
+        sim.get_by_role("button", name="Revenir à l’ouverture").click()
+        expect(page.locator("#start-title")).to_have_text("Par où commencer")
+        page.get_by_role("button", name="Programmer cette visite").click()
+        expect(page.locator(".visit-programmed")).to_contain_text(f"Visite programmée : on commence par {other_name} (votre choix)")
+        # On the day, Now waits for « On commence », and the position notices the gates.
+        tab(page, "Maintenant")
+        card = page.get_by_role("region", name="Visite programmée aujourd’hui")
+        expect(card).to_contain_text(f"On commence par {other_name} (votre choix).")
+        card.get_by_role("button", name="Activer la position").click()
+        card = page.get_by_role("region", name="Vous êtes à l’entrée de Disney Adventure World")
+        expect(card).to_be_visible()
+        check_axe(page, "visite programmée : arrivée à l'entrée")
+        if other_name != "Disney Adventure World":
+            expect(card).to_contain_text("Vous êtes devant Disney Adventure World : vous pouvez aussi commencer par ce parc.")
+        card.get_by_role("button", name=f"On commence par {other_name}").click()
+        expect(page.get_by_role("region", name="Alertes")).to_contain_text(f"C’est parti : la visite commence par {other_name}")
+        expect(page.locator("section.visit-start")).to_have_count(0)
+        assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
+
+    programmed()
+    ctx.close()
+
     ctx, page, errors = new_page(browser, bypass_csp=True)
 
     @scenario("Imprévus : toilettes les plus proches, pause, « Plus tard » (RGAA)")
