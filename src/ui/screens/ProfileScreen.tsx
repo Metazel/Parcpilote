@@ -7,6 +7,7 @@ import { DESTINATIONS, type DestinationDef } from '../../data/destinations';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL } from '../format';
 import { ExternalLink } from '../components/ExternalLink';
 import { PrepareVisit } from '../components/PrepareVisit';
+import type { StyleSettings } from '../../domain/visitStyles';
 import type { Tab } from '../context';
 
 const PACES: ReadonlyArray<{ value: Pace; label: string }> = [
@@ -212,6 +213,21 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
 }
 
 const mealDraft = (m: MealPref): MealDraft => ({ enabled: m.enabled, at: hhmm(m.atMin), duration: String(m.durationMin), mode: m.mode });
+
+/** Advised settings of a profil de visite, put in the form (saved only when the visitor saves). */
+function withStyleSettings(d: Draft, st: StyleSettings): Draft {
+  return {
+    ...d,
+    pace: st.pace ?? d.pace,
+    singleRiderOk: st.singleRiderOk ?? d.singleRiderOk,
+    showArrival: st.showArrival ?? d.showArrival,
+    leaveAt: st.untilClosing ? '' : d.leaveAt,
+    meals: {
+      lunch: st.lunchMode ? { ...d.meals.lunch, mode: st.lunchMode } : d.meals.lunch,
+      dinner: st.dinner ? { ...d.meals.dinner, enabled: true, mode: st.dinner } : d.meals.dinner,
+    },
+  };
+}
 
 function toDraft(p: GroupProfile): Draft {
   return {
@@ -463,7 +479,16 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
       <h1>{onboarding ? 'Votre groupe' : 'Groupe et réglages'}</h1>
       {onboarding && <p class="muted">Quelques réglages pour calculer un itinéraire adapté à votre groupe. Tout reste sur ce téléphone.</p>}
       <DestinationPicker onboarding={onboarding} />
-      <PrepareVisit go={onboarding ? null : go} />
+      <PrepareVisit
+        go={onboarding ? null : go}
+        hooks={{
+          smallestHeightCm: draft.hasChild && Number(draft.height) > 0 ? Number(draft.height) : null,
+          onSettings: (st) => {
+            setSaved(false);
+            setDraft((d) => withStyleSettings(d, st));
+          },
+        }}
+      />
       <form onSubmit={submit} noValidate>
         {errors.length > 0 && (
           <div role="alert" class="banner banner-error">

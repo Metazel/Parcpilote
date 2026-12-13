@@ -2,6 +2,7 @@ import { seedCatalog } from '../data/catalog';
 import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
 import { isCovered, refLayer } from '../data/rideRef';
 import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
+import { proposalWishes, proposeStyle, type VisitStyle } from '../domain/visitStyles';
 import { MAX_GROUPS, MEET_MAX_DURATION, MEET_MIN_DURATION, PLACE_LABEL_MAX, cleanGroupName, cleanLabel, type GroupStatus, type Meeting, type MeetingProposal, type SharedPlace } from '../data/groups';
 import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
@@ -286,6 +287,9 @@ export interface FreeTime {
 }
 const MAX_ALERTS = 6;
 const GPS_MAX_DISTANCE_M = 1_500;
+/** A show left to the plan is no longer moved this close to the time to leave for it (minutes). */
+const FLEX_COMMIT_MIN = 60;
+
 /** An imposed session prepared ahead and the day's real one: the same if this close (minutes). */
 const SESSION_MATCH_MIN = 15;
 
@@ -931,6 +935,12 @@ export class AppStore {
         : null;
     const shows = [...day.shows];
     if (atShow && atShow.targetId !== MEET_ID && !shows.some((x) => x.showId === atShow.targetId)) shows.push({ showId: atShow.targetId, start: atShow.startAt });
+    // A show left to the plan is kept at its session once the time to leave for it is near: the
+    // plan does not move it again (the group counts on it).
+    for (const s of this.state.plan?.steps ?? []) {
+      if (s.kind !== 'show' || s.latestDepartAt === null || s.startAt <= now || s.latestDepartAt - now > FLEX_COMMIT_MIN * MINUTE || shows.some((x) => x.showId === s.targetId) || !flexHeld(s)) continue;
+      shows.push({ showId: s.targetId, start: s.startAt });
+    }
     if (day.meeting) shows.push({ showId: MEET_ID, start: day.meeting.at });
     const pos = this.currentPosition();
     const forcedNextId = this.state.forcedNextId && !done.has(this.state.forcedNextId) ? this.state.forcedNextId : undefined;
@@ -2201,7 +2211,7 @@ export class AppStore {
       visits[i] = { ...v, parks: all, startPark: keep(v.startPark), advised: keep(v.advised) };
     } else {
       if (visits.length >= MAX_VISITS) return false;
-      visits.push({ dest: this.def.id, dateKey, startPark: null, advised: null, started: false, parks: all, shows: {}, sessions: {}, applied: false });
+      visits.push({ dest: this.def.id, dateKey, startPark: null, advised: null, started: false, parks: all, shows: {}, sessions: {}, applied: false, style: null });
     }
     this.persist({ visits: visits.sort((a, b) => a.dateKey.localeCompare(b.dateKey)) });
     if (dateKey === this.realDay()) this.recompute();
@@ -2266,6 +2276,58 @@ export class AppStore {
       this.set({ arrivalAt: near.id });
       this.pushAlert(`visit-arrival:${v.dateKey}`, 'info', `Vous êtes à l’entrée de ${near.name} : on commence la visite ?`, true);
     }
+  }
+
+  // ---- profils de visite --------------------------------------------------------
+
+  /** Wishes a prepared day (or, without one, the whole list) is made of. */
+  private wishesInScope(dateKey: string | null): Array<readonly [string, Priority]> {
+    const all = this.state.persisted.wishes;
+    if (dateKey === null || !this.visitOn(dateKey)) return [...all];
+    return all.filter(([id]) => this.daysOf(id).chosen === dateKey);
+  }
+
+  /**
+   * What a profil de visite would make of the list of a prepared day (null: the whole list):
+   * what it adds, and what « Remplacer » takes out. Settings are advised apart (form).
+   */
+  styleProposal(style: VisitStyle, dateKey: string | null, smallestHeightCm: number | null = this.state.persisted.profile?.smallestHeightCm ?? null): { must: Place[]; nice: Place[]; removed: Place[]; notes: readonly string[] } {
+    const v = dateKey === null ? null : this.visitOn(dateKey);
+    const parks = new Set((v ? this.dayParks(v) : this.state.resort.parks).map((p) => p.id));
+    const places = [...this.state.catalog.values()].filter((p) => parks.has(p.park) && !p.id.startsWith('custom-'));
+    const snap = this.state.snapshot;
+    const waits: Record<string, number> = {};
+    if (snap && snap.source === 'live') for (const [id, a] of Object.entries(snap.attractions)) if (a.standby !== null && a.status === 'OPERATING') waits[id] = a.standby;
+    const p = proposeStyle(style, { places, smallestHeightCm, waits });
+    const keep = new Set([...p.must, ...p.nice].map((x) => x.id));
+    const removed = this.wishesInScope(dateKey)
+      .map(([id]) => this.state.catalog.get(id))
+      .filter((x): x is Place => x !== undefined && !keep.has(x.id));
+    return { must: [...p.must], nice: [...p.nice], removed, notes: p.notes };
+  }
+
+  /**
+   * Applies a profil de visite to a prepared day (null: the whole list): « replace » takes out
+   * the day's other wishes, « add » keeps them. A place already planned on another day of its
+   * park is then planned every day; a new one goes to this day.
+   */
+  applyStyle(style: VisitStyle, dateKey: string | null, mode: 'replace' | 'add', smallestHeightCm?: number | null): number {
+    const v = dateKey === null ? null : this.visitOn(dateKey);
+    const prop = this.styleProposal(style, v ? v.dateKey : null, smallestHeightCm);
+    const out = new Set(mode === 'replace' ? prop.removed.map((x) => x.id) : []);
+    const wishes = new Map<string, Priority>(this.state.persisted.wishes.filter(([id]) => !out.has(id)));
+    const dayOf = { ...(this.state.persisted.dayOf[this.def.id] ?? {}) };
+    for (const id of out) if (dayOf[id] !== undefined) delete dayOf[id];
+    const wanted = proposalWishes({ must: prop.must, nice: prop.nice, notes: [] });
+    for (const [id, priority] of wanted) {
+      const before = wishes.get(id);
+      if (v && this.daysOf(id).options.length > 1) dayOf[id] = before !== undefined && this.daysOf(id).chosen !== v.dateKey ? '*' : v.dateKey;
+      wishes.set(id, before === 'must' ? 'must' : priority);
+    }
+    this.persist({ wishes: [...wishes], dayOf: { ...this.state.persisted.dayOf, [this.def.id]: dayOf } });
+    if (v) this.patchVisit(v.dateKey, (x) => ({ ...x, style }));
+    this.recompute();
+    return wanted.length;
   }
 
   // ---- show sessions, today and days to come ------------------------------------

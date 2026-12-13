@@ -23,6 +23,7 @@ import type {
 import { arr, bool, int, isRecord, num, oneOf, safeId, str } from '../data/validate';
 import { DEFAULT_DESTINATION, DESTINATION_IDS } from '../data/destinations';
 import { MAX_REPEATS } from '../domain/planner';
+import { VISIT_STYLES, type VisitStyle } from '../domain/visitStyles';
 
 /**
  * Persistence on the device only (localStorage). Everything read back is treated as
@@ -220,6 +221,8 @@ export interface PlannedVisit {
   readonly sessions: Readonly<Record<string, readonly number[]>>;
   /** On the day, imposed sessions were matched once to the real ones. */
   readonly applied: boolean;
+  /** Profil de visite the day's list was built from, if any. */
+  readonly style: VisitStyle | null;
 }
 
 /** Most days prepared ahead, all destinations together. */
@@ -480,7 +483,9 @@ function parseVisit(v: unknown, now: number): PlannedVisit | null {
   }
   const applied = v.applied === undefined ? false : v.applied;
   if (typeof applied !== 'boolean') return null;
-  return { dest, dateKey, startPark, advised, started: v.started, parks, shows, sessions, applied };
+  const style = v.style === undefined || v.style === null ? null : oneOf(v.style, VISIT_STYLES);
+  if (style === null && v.style !== undefined && v.style !== null) return null;
+  return { dest, dateKey, startPark, advised, started: v.started, parks, shows, sessions, applied, style };
 }
 
 /** Prepared days still to come, one per destination and date, by date. */

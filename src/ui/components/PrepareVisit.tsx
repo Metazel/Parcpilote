@@ -3,12 +3,20 @@ import type { ParkId } from '../../domain/types';
 import type { PlannedVisit } from '../../state/storage';
 import { type Tab, useAppState, useStore } from '../context';
 import { dayShort } from '../format';
+import { STYLE_LABEL, type StyleSettings } from '../../domain/visitStyles';
+import { StyleChooser } from './StyleChooser';
+
+/** What the profile chooser needs from the Groupe form: the smallest's height, and where advised settings go. */
+export interface StyleHooks {
+  readonly smallestHeightCm: number | null;
+  readonly onSettings: ((s: StyleSettings) => void) | null;
+}
 
 /**
  * Groupe → « Préparer la visite »: how preparing works, the days prepared (parks of each day),
  * and the way to each day's list and plan. Today needs nothing: the plan follows live waits.
  */
-export function PrepareVisit({ go }: { go: ((tab: Tab) => void) | null }) {
+export function PrepareVisit({ go, hooks = { smallestHeightCm: null, onSettings: null } }: { go: ((tab: Tab) => void) | null; hooks?: StyleHooks }) {
   const store = useStore();
   const { resort } = useAppState();
   const days = store.plannedDays();
@@ -38,6 +46,10 @@ export function PrepareVisit({ go }: { go: ((tab: Tab) => void) | null }) {
           <strong>Vos journées</strong> : ajoutez chaque jour de visite{several ? ' et cochez les parcs de la journée' : ''}.
         </li>
         <li>
+          <strong>Un profil de visite</strong>, si vous le souhaitez (sensations, tout-petits, en amoureux, fans, première visite, visite accessible) : il propose une liste de départ{' '}
+          et des réglages, que vous voyez avant de les accepter.
+        </li>
+        <li>
           <strong>Ma liste</strong>, journée par journée : les attractions (incontournables ou si possible) et les spectacles, à une séance que vous imposez ou « au meilleur moment », choisi par le plan.
         </li>
         <li>
@@ -47,10 +59,16 @@ export function PrepareVisit({ go }: { go: ((tab: Tab) => void) | null }) {
           <strong>Le jour J</strong> : à l’entrée, ParcPilote propose de commencer ; le plan suit alors les attentes et les vraies séances du jour.
         </li>
       </ol>
+      {days.length === 0 && (
+        <details class="day-style">
+          <summary>Choisir un profil de visite</summary>
+          <StyleChooser dateKey={null} label="" smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} />
+        </details>
+      )}
       {days.length > 0 && (
         <ul class="prepared-days" aria-label="Journées préparées">
           {days.map((v) => (
-            <PreparedDay key={v.dateKey} visit={v} go={go} />
+            <PreparedDay key={v.dateKey} visit={v} go={go} hooks={hooks} />
           ))}
         </ul>
       )}
@@ -81,7 +99,7 @@ export function PrepareVisit({ go }: { go: ((tab: Tab) => void) | null }) {
   );
 }
 
-function PreparedDay({ visit, go }: { visit: PlannedVisit; go: ((tab: Tab) => void) | null }) {
+function PreparedDay({ visit, go, hooks }: { visit: PlannedVisit; go: ((tab: Tab) => void) | null; hooks: StyleHooks }) {
   const store = useStore();
   const { resort } = useAppState();
   const chosen = store.dayParks(visit).map((p) => p.id);
@@ -110,6 +128,13 @@ function PreparedDay({ visit, go }: { visit: PlannedVisit; go: ((tab: Tab) => vo
           ))}
         </fieldset>
       )}
+      <details class="day-style">
+        <summary>
+          Profil de visite<span class="visually-hidden"> du {label}</span>
+          {visit.style ? ` : ${STYLE_LABEL[visit.style]}` : ''}
+        </summary>
+        <StyleChooser dateKey={visit.dateKey} label={label} smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} />
+      </details>
       <div class="row">
         {go && (
           <>

@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.27.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.28.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -15,6 +15,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Moment | Ce que fait l'application |
 | --- | --- |
 | Je prépare une visite d'un ou plusieurs jours | **Groupe → « Préparer la visite »** : la démarche en quatre étapes, les journées de visite (jusqu'à 7) et, à Disneyland Paris, les parcs de chaque journée. Chaque journée a sa part de la liste : ce qui est dans ses parcs, sur la première journée de ce parc, ou sur une autre (« Jour », ou « Chaque jour ») ; **Ma liste → Journée** prépare la liste de chacune. |
+| Qui sommes-nous ? | Groupe → Préparer la visite → **« Choisir un profil de visite »** (ou, pour chaque journée préparée, « Profil de visite ») : Sensations fortes, En tribu avec des tout-petits, En amoureux, Fans du parc, Première visite, Visite accessible. Un aperçu montre la liste de départ (incontournables, si possible), ce qui serait retiré et les réglages conseillés ; on remplace ou on complète la liste, et les réglages arrivent dans le formulaire, à enregistrer. Bâti sur les données de ParcPilote (type, intensité, taille, accès payant, attentes du jour), dans tous les parcs ; jamais repris d'un guide ou du site d'un parc. |
 | Voir un spectacle | Ma liste, pour chaque spectacle : **« Au meilleur moment »** (le plan choisit la séance qui s'insère le mieux dans la journée) ou **une séance imposée** (le plan s'organise pour y être à l'heure). Pour un jour à venir : les séances habituelles, vues par l'appli ces 30 derniers jours, et celles que vous saisissez (programme, application officielle) ; le jour J, la séance imposée est recalée sur la vraie, et si elle n'existe pas, le plan choisit la meilleure et le dit. |
 | Je programme une visite à venir | **Plan → Jour** : plan prévisionnel heure par heure du jour choisi parmi les ouvertures publiées (sinon les deux semaines à venir, horaires habituels à vérifier), avec des attentes estimées d'après une journée type. La journée en cours n'est pas modifiée. **« Programmer cette visite »** garde le jour et le parc de départ sur le téléphone ; « Annuler la programmation » l'efface. |
 | Un parc ou deux | Disneyland Paris, deux parcs le même jour : **« Commencer par »** compare les deux départs (incontournables, attractions, attente) et dit lequel est conseillé ; le groupe peut en choisir un autre, et tout le plan est réorganisé (la première attraction est dans le parc choisi). **« Changer de parc vers 13:40 »** : le meilleur moment pour passer d'un parc à l'autre, après quelle étape et pour quelle première étape. Le prévisionnel montre ce qui tient dans la journée et ce qui n'y tient pas, avec la raison. |
@@ -133,9 +134,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 295 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 299 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 76 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 77 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -193,7 +194,8 @@ Tester l'application sans visiteurs ni parc ouvert : `npm run sim` joue des jour
 - Trois journées détaillées : famille de trois générations qui se scinde, ados accros aux sensations, gastronomes et seniors au Puy du Fou.
 - **Panorama des parcs (0.24.0)** : la même journée de famille dans les 11 autres parcs (`sim/panorama.ts`). Chaque parc est servi comme par ThemeParks.wiki à partir de **sa propre copie OpenStreetMap** (`sim/parks.ts` : attractions et spectacles nommés à leur vraie place, restaurants ; attentes selon une journée type par genre d'attraction, rien de repris du site des parcs) ; Spirou en mode estimé (séances saisies, attente corrigée). Imprévus : panne d'un incontournable, attente doublée, averse, envie pressante en pleine file. Synthèse comparée dans `sim/rapports/0-panorama.md`.
 - Invariants de frugalité : liste des attractions téléchargée une fois par jour, pas de requêtes inutiles répétées.
-- 14 journées en environ 12 s, lancées à chaque PR dans le job « Vérifier ».
+- **Profils de visite (0.28.0)** : une journée à Disneyland Paris par profil, liste construite par le profil seul (`sim/profiles.ts`) ; invariants : rien de « sensations » pour la tribu, ni montagnes russes ni tours pour la visite accessible.
+- 20 journées en environ 15 s, lancées à chaque PR dans le job « Vérifier ».
 
 ## Limites connues
 

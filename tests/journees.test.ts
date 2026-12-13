@@ -87,6 +87,20 @@ describe('choosing a show in Ma liste, today', () => {
   });
 });
 
+describe('a show left to the plan, near the time to leave for it', () => {
+  it('is no longer moved to another session', async () => {
+    const clock = { t: at(10) };
+    const s = await dlp(clock);
+    s.setShowChoice('daw-show-arendelle', null, 'best');
+    const first = s.getState().plan!.steps.find((x) => x.targetId === 'daw-show-arendelle')!;
+    clock.t = first.latestDepartAt! - 30 * MINUTE;
+    s.tick();
+    // Many musts arrive: the show stays where the group counts on it.
+    for (const id of ['daw-crush', 'daw-ratatouille', 'daw-tower-of-terror', 'daw-rc-racer', 'daw-spider-man']) s.setWish(id, 'must');
+    expect(s.getState().plan!.steps.find((x) => x.targetId === 'daw-show-arendelle')?.startAt).toBe(first.startAt);
+  });
+});
+
 describe('several prepared days', () => {
   it('splits the list by park, moves a place to another day, and plans each day apart', async () => {
     const s = await dlp({ t: at(10) });
