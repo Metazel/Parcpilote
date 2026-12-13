@@ -43,6 +43,9 @@ import { SINGLE_RIDER_MIN_GAIN, crowdLevel, predictWaitAt, typicalWait } from '.
  */
 
 export const PRIORITY_WEIGHT: Readonly<Record<Priority, number>> = { must: 5, nice: 1 };
+
+/** A show wanted « au meilleur moment » weighs a little more than a ride of the same priority. */
+export const FLEX_SHOW_BONUS = 1.2;
 /** Second and later rides of the same attraction count less than a first discovery. */
 export const REPEAT_WEIGHT = 0.6;
 /** Most rides of one attraction a wish may ask for. */
@@ -683,7 +686,8 @@ function prepare(input: PlanInput): Prepared {
       if (done.has(id) || fixed.has(id)) continue;
       const sessions = [...(snapshot.showtimes[id] ?? [])].filter((x) => x > now).sort((a, b) => a - b);
       if (sessions.length === 0) unplanned.push({ id, reason: 'session' });
-      else candidates.push({ kind: 'show', key: `${id}#1`, show: place, weight: PRIORITY_WEIGHT[priority], sessions });
+      // A show cannot be caught later like a ride: it wins a tie with one.
+      else candidates.push({ kind: 'show', key: `${id}#1`, show: place, weight: PRIORITY_WEIGHT[priority] * FLEX_SHOW_BONUS, sessions });
       continue;
     }
     if (!place || place.kind !== 'ride') continue;

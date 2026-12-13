@@ -4,6 +4,8 @@ import type { GroupProfile, MealSlot, PlanStep, Position, Priority } from '../sr
 import type { FetchFn } from '../src/data/themeparks';
 import { DEFAULT_PROFILE, type StorageLike } from '../src/state/storage';
 import { AppStore, MEET_ID } from '../src/state/store';
+import { factsOf } from '../src/domain/rideFacts';
+import { STYLE_LABEL, STYLE_SETTINGS, type VisitStyle } from '../src/domain/visitStyles';
 import type { FeedEvent } from './feed';
 
 /**
@@ -81,6 +83,8 @@ export interface Scenario {
   readonly shows: ReadonlyArray<readonly [string, string]>;
   /** Shows wanted « au meilleur moment »: the app picks the session. */
   readonly bestShows?: readonly string[];
+  /** Profil de visite: the list comes from it, with its advised settings saved. */
+  readonly style?: VisitStyle;
   /** Margin the persona wants before a show (minutes). */
   readonly showMarginMin: number;
   readonly events: readonly ChaosEvent[];
@@ -381,6 +385,13 @@ export class Sim {
       const place = this.store.getState().catalog.get(step.targetId);
       const smallest = this.store.getState().persisted.profile?.smallestHeightCm ?? null;
       if (place?.kind === 'ride' && smallest !== null && place.minHeightCm > smallest) this.find('bug', `${step.name} planifiée alors que le plus petit (${smallest} cm) n'a pas la taille (${place.minHeightCm} cm).`);
+      // Invariant: a profil de visite never sends the group to what it is meant to spare it.
+      if (place?.kind === 'ride' && this.sc.style) {
+        const f = factsOf(place);
+        const intensity = f?.intensity ?? place.intensity;
+        if (this.sc.style === 'tribe' && intensity === 3) this.find('bug', `Profil « tout-petits » : ${step.name} (sensations) planifiée.`);
+        if (this.sc.style === 'access' && (f?.type === 'coaster' || f?.type === 'tower' || intensity === 3)) this.find('bug', `Profil « visite accessible » : ${step.name} planifiée.`);
+      }
     }
     // Live: what happens during the step (other events) is replayed at its end.
     await this.advance(end);
@@ -409,7 +420,21 @@ export class Sim {
     if (!this.store.getState().graph) this.find('angle-mort', 'Plan des allées OpenStreetMap non chargé : marche estimée à vol d’oiseau.');
     // The group tells the app when it leaves (Groupe → heure de départ).
     const [lh, lm] = s.leaveBy.split(':').map(Number) as [number, number];
-    this.store.saveProfile({ ...DEFAULT_PROFILE, leaveAtMin: lh * 60 + lm, ...s.profile });
+    const advised = s.style ? STYLE_SETTINGS[s.style] : {};
+    const base = { ...DEFAULT_PROFILE, leaveAtMin: lh * 60 + lm, ...s.profile };
+    this.store.saveProfile({
+      ...base,
+      pace: advised.pace ?? base.pace,
+      showArrival: advised.showArrival ?? base.showArrival,
+      singleRiderOk: advised.singleRiderOk ?? base.singleRiderOk,
+      lunch: advised.lunchMode ? { ...base.lunch, mode: advised.lunchMode } : base.lunch,
+      dinner: advised.dinner ? { ...base.dinner, enabled: true, mode: advised.dinner } : base.dinner,
+    });
+    if (s.style) {
+      const n = this.store.applyStyle(s.style, null, 'replace');
+      this.log('appli', `Profil de visite « ${STYLE_LABEL[s.style]} » : ${n} choix dans la liste.`);
+      if (n === 0) this.find('bug', 'Profil de visite : liste vide.');
+    }
     for (const [id, p, n] of s.wishes) {
       this.store.setWish(id, p);
       if (n && n > 1) this.store.setRepeat(id, n);
@@ -539,7 +564,8 @@ export class Sim {
       this.find('bug', `Frugalité : ${req.get('other')} requêtes inutiles (documents absents redemandés à chaque actualisation).`);
     }
     const done = st.persisted.day.done;
-    const musts = this.sc.wishes.filter(([, p]) => p === 'must').map(([id]) => id);
+    // Musts as the group set them (a profil de visite builds the list itself).
+    const musts = this.sc.style ? st.persisted.wishes.filter(([, p]) => p === 'must').map(([id]) => id) : this.sc.wishes.filter(([, p]) => p === 'must').map(([id]) => id);
     const mustMissed = musts.filter((id) => !done.includes(id)).map((id) => st.catalog.get(id)?.name ?? id);
     let parkSwitches = 0;
     let landSwitches = 0;

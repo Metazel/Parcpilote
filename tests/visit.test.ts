@@ -129,7 +129,7 @@ describe('the programmed visit, on its day', () => {
     }
     // A visit stored by 0.26 (one visit, no parks or shows) is read as a prepared day.
     storage.setItem('parcpilote:v1', JSON.stringify({ ...raw, visits: undefined, visit: { dest: 'dlp', dateKey: tomorrow, startPark: 'dlp', advised: null, started: false } }));
-    expect(loadState(storage, clock.t).visits).toEqual([{ dest: 'dlp', dateKey: tomorrow, startPark: 'dlp', advised: null, started: false, parks: [], shows: {}, sessions: {}, applied: false }]);
+    expect(loadState(storage, clock.t).visits).toEqual([{ dest: 'dlp', dateKey: tomorrow, startPark: 'dlp', advised: null, started: false, parks: [], shows: {}, sessions: {}, applied: false, style: null }]);
     s.cancelVisit(tomorrow);
     expect(s.getState().persisted.visits).toEqual([]);
   });

@@ -813,6 +813,49 @@ def run_visit(browser: Browser) -> None:
 
     ctx, page, errors = new_page(browser, bypass_csp=True)
 
+    @scenario("Profils de visite : aperçu, liste de départ, réglages conseillés, profil d'une journée (RGAA)")
+    def visit_styles():
+        page.clock.set_fixed_time(datetime(2026, 10, 22, 10, 0, tzinfo=PARIS))
+        onboard(page, child_cm=None, budget=0)
+        tab(page, "Groupe")
+        prep = page.get_by_role("region", name="Préparer la visite")
+        prep.get_by_text("Choisir un profil de visite").click()
+        styles = prep.get_by_role("group", name="Profil de visite")
+        styles.get_by_role("radio", name=re.compile("^Sensations fortes")).check()
+        preview = prep.get_by_role("region", name="Ce que change le profil Sensations fortes")
+        expect(preview).to_contain_text("Incontournables")
+        expect(preview).to_contain_text("Big Thunder Mountain")
+        expect(preview).to_contain_text("rythme rapide")
+        check_axe(page, "aperçu d'un profil de visite")
+        if SHOTS:
+            prep.screenshot(path=str(SHOTS / "36-profil-de-visite.png"))
+        # Empty list: one button.
+        prep.get_by_role("button", name="Utiliser ce profil").click()
+        expect(prep.get_by_role("status")).to_contain_text("Profil « Sensations fortes » appliqué")
+        # Advised settings are in the form, saved by the visitor.
+        expect(page.get_by_role("group", name="Rythme de marche").get_by_role("radio", name="Rapide")).to_be_checked()
+        page.get_by_role("button", name="Enregistrer").click()
+        tab(page, "Ma liste")
+        expect(page.get_by_role("radiogroup", name="Priorité pour Big Thunder Mountain").get_by_role("radio", name="Incontournable", exact=True)).to_be_checked()
+        expect(page.get_by_role("radiogroup", name="Priorité pour Dumbo the Flying Elephant").get_by_role("radio", name="Non", exact=True)).to_be_checked()
+        # A prepared day gets its own profile.
+        tab(page, "Groupe")
+        prep.get_by_label("Ajouter une journée").select_option(value="2026-10-24")
+        prep.get_by_role("button", name="Ajouter", exact=True).click()
+        day = prep.get_by_role("list", name="Journées préparées").get_by_role("listitem").first
+        day.locator("summary").click()
+        day.get_by_role("radio", name=re.compile("^En tribu")).check()
+        expect(day.get_by_role("region", name="Ce que change le profil En tribu avec des tout-petits")).to_contain_text("Dumbo the Flying Elephant")
+        day.get_by_role("button", name="Remplacer la liste du sam. 24 oct.").click()
+        expect(day.locator("summary")).to_contain_text("En tribu avec des tout-petits")
+        check_axe(page, "profil d'une journée préparée")
+        assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
+
+    visit_styles()
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
     @scenario("Imprévus : toilettes les plus proches, pause, « Plus tard » (RGAA)")
     def needs():
         onboard(page, child_cm=None, budget=0)

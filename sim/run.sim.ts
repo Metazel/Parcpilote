@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type Outcome, Sim } from './engine';
 import { PANORAMA, panoramaReport } from './panorama';
+import { PROFILE_DAYS } from './profiles';
 import { report } from './report';
 import { SCENARIOS } from './scenarios';
 
@@ -27,6 +28,10 @@ function play(make: () => ReturnType<(typeof SCENARIOS)[number]>, keep?: Outcome
 
 describe('banc d’essai : journées simulées', () => {
   for (const make of SCENARIOS) play(make);
+});
+
+describe('banc d’essai : profils de visite', () => {
+  for (const make of PROFILE_DAYS) play(make);
 });
 
 describe('banc d’essai : panorama des parcs', () => {
