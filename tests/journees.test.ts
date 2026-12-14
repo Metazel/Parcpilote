@@ -133,6 +133,40 @@ describe('several prepared days', () => {
     expect(s.planDay('2020-01-01')).toBe(false);
   });
 
+  it('keeps each day’s show choices apart, and forgets a day that is gone', async () => {
+    const s = await dlp({ t: at(10) });
+    const d1 = parkDateKey(at(10) + 2 * DAY);
+    const d2 = parkDateKey(at(10) + 3 * DAY);
+    s.planDay(d1, ['daw']);
+    s.planDay(d2, ['daw']);
+    // Best moment on day 2: day 1 does not show it as chosen.
+    s.setShowChoice('daw-show-arendelle', d2, 'best');
+    expect(s.showChoice('daw-show-arendelle', d2)).toBe('best');
+    expect(s.showChoice('daw-show-arendelle', d1)).toBe('none');
+    // A session imposed on day 1 leaves day 2's « best moment » alone.
+    s.setShowChoice('daw-show-arendelle', d1, 14 * 60);
+    expect(s.showChoice('daw-show-arendelle', d1)).toBe(14 * 60);
+    expect(s.showChoice('daw-show-arendelle', d2)).toBe('best');
+    // « Chaque jour », then « Non » on day 2: still seen on day 1's plan only.
+    s.setShowChoice('daw-show-mickey-magician', d1, 'best');
+    s.setDayOf('daw-show-mickey-magician', '*');
+    s.setShowChoice('daw-show-mickey-magician', d2, 'none');
+    expect(s.showChoice('daw-show-mickey-magician', d2)).toBe('none');
+    expect(s.showChoice('daw-show-mickey-magician', d1)).toBe('best');
+    // A day removed is no longer the one Ma liste shows.
+    s.setListDay(d2);
+    s.cancelVisit(d2);
+    expect(s.getState().listDay).toBeNull();
+  });
+
+  it('does not offer to start a day prepared once the visit is under way', async () => {
+    const s = await dlp({ t: at(10) });
+    s.setWish('dlp-peter-pan', 'must');
+    s.completeStep(s.getState().plan!.steps[0]!);
+    s.planDay(parkDateKey(at(10)));
+    expect(s.visitWaiting()).toBeNull();
+  });
+
   it('plans shows at the usual sessions, at a session imposed or typed for the day', async () => {
     const s = await dlp({ t: at(10) });
     const d1 = parkDateKey(at(10) + 2 * DAY);

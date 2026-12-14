@@ -1,6 +1,6 @@
 {
   "name": "parcpilote",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "private": true,
   "description": "Assistant de visite de parc d'attractions : prochaine étape optimisée en temps réel (MVP Disneyland Paris).",
   "type": "module",
@@ -38,5 +38,8 @@
     "vite": "8.3.8",
     "vite-plugin-singlefile": "2.3.4",
     "vitest": "5.1.1"
+  },
+  "overrides": {
+    "node-html-parser": "9.0.21"
   }
 }

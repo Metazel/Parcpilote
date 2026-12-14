@@ -288,8 +288,9 @@ function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
 /** Several prepared days: which one Ma liste is prepared for. */
 function ListDayPicker() {
   const store = useStore();
-  const { listDay, resort } = useAppState();
+  const { listDay: chosenDay, resort } = useAppState();
   const days = store.plannedDays();
+  const listDay = chosenDay && store.visitOn(chosenDay) ? chosenDay : null;
   if (days.length === 0) return null;
   const today = store.realDay();
   const names = (v: (typeof days)[number]) => store.dayParks(v).map((p) => p.short ?? p.name).join(' + ');
@@ -370,7 +371,9 @@ function AddPlace({ open }: { open: boolean }) {
 
 export function ListScreen() {
   const store = useStore();
-  const { catalog, persisted, resort, data, listDay } = useAppState();
+  const { catalog, persisted, resort, data, listDay: chosenDay } = useAppState();
+  // A day gone (past midnight, or removed) falls back to today.
+  const listDay = chosenDay && store.visitOn(chosenDay) ? chosenDay : null;
   // The day prepared here (its parks only): a day to come, or today when it was prepared.
   const dayVisit = store.visitOn(listDay ?? store.realDay());
   const parks = dayVisit ? store.dayParks(dayVisit) : resort.parks;

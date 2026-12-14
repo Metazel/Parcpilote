@@ -13,7 +13,7 @@ const names = (list: readonly Place[], max = 8) => {
  * before it changes anything, then applied to the list of a prepared day (or the whole list),
  * replacing or completing it. Advised settings go to the form, where the visitor saves them.
  */
-export function StyleChooser({ dateKey, label, smallestHeightCm, onSettings }: { dateKey: string | null; label: string; smallestHeightCm: number | null; onSettings: ((s: StyleSettings) => void) | null }) {
+export function StyleChooser({ dateKey, label, smallestHeightCm, onSettings, compact = false }: { dateKey: string | null; label: string; smallestHeightCm: number | null; onSettings: ((s: StyleSettings) => void) | null; compact?: boolean }) {
   const store = useStore();
   const { persisted } = useAppState();
   const current = dateKey === null ? null : (store.visitOn(dateKey)?.style ?? null);
@@ -34,7 +34,7 @@ export function StyleChooser({ dateKey, label, smallestHeightCm, onSettings }: {
   return (
     <div class="style-chooser">
       <fieldset>
-        <legend>
+        <legend class={compact ? 'visually-hidden' : undefined}>
           Profil de visite{dateKey ? <span class="visually-hidden"> du {label}</span> : ''}
           {current ? <span class="muted"> (actuel : {STYLE_LABEL[current]})</span> : ''}
         </legend>
