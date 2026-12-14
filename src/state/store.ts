@@ -3,6 +3,8 @@ import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
 import { isCovered, refLayer } from '../data/rideRef';
 import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
 import { proposalWishes, proposeStyle, type VisitStyle } from '../domain/visitStyles';
+import { type WaitModel, curvesFor, parseWaitModel } from '../domain/waitModel';
+import { WAIT_MODEL_PREFIX, WAIT_MODEL_REFRESH_MS, fetchWaitModel } from '../data/attente';
 import { MAX_GROUPS, MEET_MAX_DURATION, MEET_MIN_DURATION, PLACE_LABEL_MAX, cleanGroupName, cleanLabel, type GroupStatus, type Meeting, type MeetingProposal, type SharedPlace } from '../data/groups';
 import { FEED_FACTS_KEY, VISITOR_FACTS_KEY, loadFeedFacts, loadVisitorFacts, saveFeedFacts, saveVisitorFacts, type VisitorFacts } from './rideFactsStore';
 import { OSM_CACHE_PREFIX, OSM_MAX_AGE_MS, OSM_SITE_MAX_AGE_MS, RESORT_BBOX, bboxAround, fetchOsm, fetchSiteOsm, parseCompactOsm } from '../data/osm';
@@ -39,6 +41,7 @@ import {
   type PersistedState,
   MAX_SESSIONS,
   MAX_VISITS,
+  cleanNote,
   type PlannedVisit,
   type Settings,
   STORAGE_KEY,
@@ -128,6 +131,8 @@ export interface AppState {
   readonly openings: readonly Opening[];
   /** Day shown by the Plan screen: null for today as it goes, else a day to prepare. */
   readonly prepDate: string | null;
+  /** Usual waits of the park's rides (historique des attentes), when the site serves them. */
+  readonly waitModel: WaitModel | null;
   /** Day the list is prepared for (Ma liste): null for today, else a prepared day. */
   readonly listDay: string | null;
   /** Place or service point the map should open on (from « Un besoin ? »). */
@@ -365,6 +370,7 @@ export class AppStore {
       openings: [],
       prepDate: null,
       listDay: null,
+      waitModel: null,
       mapFocus: null,
       pendingShare: null,
       pendingMeeting: null,
@@ -431,6 +437,7 @@ export class AppStore {
     if (this.timer) return;
     void this.refresh();
     if (this.osmArea()) void this.loadOsm();
+    void this.loadWaitModel();
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -970,6 +977,7 @@ export class AppStore {
       previousNextId: prevFirst?.kind === 'ride' ? prevFirst.targetId : undefined,
       forcedNextId,
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
+      curves: curvesFor(this.state.waitModel, now),
       leaveAt: this.leaveAt(),
       // A programmed visit of several parks: the day's first ride is in the park chosen or advised.
       firstPark: (dayParks ? dayParks.size : this.state.resort.parks.length) > 1 && persisted.day.done.length === 0 ? this.plannedStartPark(today) : null,
@@ -1830,8 +1838,10 @@ export class AppStore {
       osm: { status: 'loading', fetchedAt: null },
       data: { mode: next.live ? 'live' : 'manual', state: 'loading', message: null, fetchedAt: null },
       now: this.deps.realNow(),
+      waitModel: null,
     });
     if (this.osmArea()) void this.loadOsm();
+    void this.loadWaitModel();
     return this.refresh();
   }
 
@@ -2079,6 +2089,7 @@ export class AppStore {
       corrections: {},
       easyAccessReservation: null,
       typicalPeak: this.def.id === 'dlp' ? DLP_PEAKS : undefined,
+      curves: curvesFor(this.state.waitModel, dateKey),
       leaveAt: profile.leaveAtMin === null ? null : parkWallTime(snapshot.fetchedAt, profile.leaveAtMin),
       firstPark: from || parks.length < 2 ? null : park.id,
     };
@@ -2129,6 +2140,63 @@ export class AppStore {
     if (options.length < 2) return null;
     const ranked = [...options].sort((a, b) => b.mustPlanned - a.mustPlanned || b.rides - a.rides || a.waitMin - b.waitMin || (a.endAt ?? 0) - (b.endAt ?? 0));
     return { advised: ranked[0]!.park, options: ranked };
+  }
+
+  // ---- the visitor's notes ------------------------------------------------------
+
+  /** The visitor's note on a place (advice read before the visit), or null. */
+  noteOf(placeId: string): string | null {
+    return this.state.persisted.notes[this.def.id]?.[placeId] ?? null;
+  }
+
+  /** Saves (or, empty, removes) the note on a place; it stays on the phone. */
+  setNote(placeId: string, text: string): void {
+    if (!this.state.catalog.has(placeId)) return;
+    const mine = { ...(this.state.persisted.notes[this.def.id] ?? {}) };
+    const clean = cleanNote(text);
+    if (clean) mine[placeId] = clean;
+    else delete mine[placeId];
+    this.persist({ notes: { ...this.state.persisted.notes, [this.def.id]: mine } });
+  }
+
+  // ---- historique des attentes ---------------------------------------------------
+
+  /**
+   * The park's wait model (usual wait of each ride by day type and half-hour): device copy of
+   * less than a week, else the one the site serves, else an older device copy. None: the
+   * generic day curve is used, as before.
+   */
+  async loadWaitModel(): Promise<void> {
+    const def = this.def;
+    const now = this.deps.realNow();
+    const key = `${WAIT_MODEL_PREFIX}${def.id}`;
+    let cached: WaitModel | null = null;
+    let fetchedAt = 0;
+    try {
+      const raw = this.deps.storage.getItem(key);
+      if (raw && raw.length < 2_000_000) {
+        const box = JSON.parse(raw) as { fetchedAt?: unknown; model?: unknown };
+        cached = parseWaitModel(box.model, def.id, now);
+        fetchedAt = typeof box.fetchedAt === 'number' ? box.fetchedAt : 0;
+      }
+    } catch {
+      cached = null;
+    }
+    let model = cached;
+    if ((!cached || now - fetchedAt > WAIT_MODEL_REFRESH_MS) && this.deps.fetchFn && __PWA__) {
+      const site = await fetchWaitModel(this.deps.fetchFn, def.id, now);
+      if (site && (!cached || site.updatedAt >= cached.updatedAt)) {
+        model = site;
+        try {
+          this.deps.storage.setItem(key, JSON.stringify({ fetchedAt: now, model: site }));
+        } catch {
+          // Storage full or blocked: this session only.
+        }
+      }
+    }
+    if (def.id !== this.def.id) return; // destination changed meanwhile
+    this.set({ waitModel: model });
+    if (model) this.recompute();
   }
 
   // ---- prepared days ----------------------------------------------------------
@@ -2509,7 +2577,7 @@ export class AppStore {
    * cached park data). The caller reloads the page afterwards.
    */
   forgetAll(): void {
-    const keys = [STORAGE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    const keys = [STORAGE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), ...DESTINATIONS.map((d) => `${WAIT_MODEL_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
     for (const k of keys) {
       try {
         this.deps.storage.removeItem(k);

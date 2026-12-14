@@ -3,6 +3,7 @@ import { normalizeName } from '../../data/catalog';
 import { forChildren, isGraded } from '../../data/forecast';
 import { RIDE_TYPES, RIDE_TYPE_SHORT, factsOf, type RideType } from '../../domain/rideFacts';
 import { RideFactsEditor, RideFactsHint, RideFactsTags } from '../components/RideFacts';
+import { LiveCredit, NoteEditor, ParkFacts, RecentReviews, UsualTimes } from '../components/RideInsights';
 import { MAX_REPEATS, heightAllowed } from '../../domain/planner';
 import { MINUTE, formatHM, parkWallTime } from '../../domain/time';
 import type { Attraction, ParkId, ParkInfo, Priority, Show } from '../../domain/types';
@@ -59,6 +60,7 @@ function RideItem({ ride }: { ride: Attraction }) {
         </p>
       )}
       <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} />
+      <UsualTimes id={ride.id} />
       {forBigs && <p class="hint escape-hint">Escapade des grands : ils peuvent la faire pendant que le groupe continue (écran Maintenant).</p>}
       {allowed || forBigs ? (
         <>
@@ -94,6 +96,10 @@ function RideItem({ ride }: { ride: Attraction }) {
         <p class="hint">Réservée aux personnes d'au moins {ride.minHeightCm} cm : retirée selon le profil du groupe.</p>
       )}
       <RideFactsEditor ride={ride} facts={facts} />
+      <div class="row item-tools">
+        <RecentReviews name={ride.name} park={resort.def.name} />
+        <NoteEditor id={ride.id} name={ride.name} />
+      </div>
     </fieldset>
   );
 }
@@ -276,6 +282,10 @@ function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
         )
       )}
       {wished && <DayOfPlace id={show.id} name={show.name} />}
+      <div class="row item-tools">
+        <RecentReviews name={show.name} park={resort.def.name} />
+        <NoteEditor id={show.id} name={show.name} />
+      </div>
       {!resort.def.live && sessions.length === 0 && !dayKey && (
         <button type="button" class="btn btn-small" onClick={() => store.setFreeVisit(show.id, true)}>
           Visite libre, sans séance<span class="visually-hidden"> : {show.name}</span>
@@ -424,6 +434,11 @@ export function ListScreen() {
     <div>
       <h1>{listDay ? `Ma liste : ${dayShort(listDay)}` : 'Ma liste'}</h1>
       <ListDayPicker />
+      <ParkFacts />
+      <LiveCredit />
+      <p class="hint">
+        Avant d’y aller : <RecentReviews name={resort.def.name} park="" label={`avis récents sur ${resort.def.name}`} /> ; et, sur chaque attraction, ses avis récents et votre note.
+      </p>
       <p class="muted">
         {n === 0
           ? 'Marquez ce que vous voulez faire : attractions, et spectacles à une séance choisie ou « au meilleur moment ». Les incontournables passent en priorité.'

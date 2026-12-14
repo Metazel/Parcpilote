@@ -17,7 +17,12 @@ export interface PaAdvice {
   readonly groupPriceCents: number;
   readonly returnStart: number;
   readonly returnEnd: number;
+  /** The group waits for a show first: its return window starts right after it. */
+  readonly afterShow: { readonly name: string; readonly end: number } | null;
 }
+
+/** A return window counts as « right after the show » this soon after it ends (minutes). */
+export const AFTER_SHOW_WINDOW_MIN = 60;
 
 export interface PaAdviceInput {
   readonly now: number;
@@ -58,6 +63,10 @@ export function advisePremierAccess(input: PaAdviceInput): PaAdvice | null {
   if (budget <= 0) return null;
   const booked = new Set(input.paBookings.map((b) => b.attractionId));
   let best: (PaAdvice & { value: number }) | null = null;
+  // Waiting for a show (being well placed takes time): a return window starting as it ends
+  // turns that wait into time saved on the next ride.
+  const first = input.plan?.steps[0];
+  const show = first && first.kind === 'show' && first.startAt > input.now ? { name: first.name, end: first.endAt } : null;
 
   for (const [id, priority] of input.wishes) {
     if (input.done.has(id) || booked.has(id)) continue;
@@ -80,8 +89,9 @@ export function advisePremierAccess(input: PaAdviceInput): PaAdvice | null {
     const gain = standby - PA_RESIDUAL_WAIT_MIN;
     if (standby < PA_MIN_STANDBY || gain < PA_MIN_GAIN) continue;
 
-    // Must-do rides first, then minutes saved per euro.
-    const value = (gain / (pa.priceCents / 100)) * (priority === 'must' ? 2 : 1);
+    // Must-do rides first, then minutes saved per euro; right after the awaited show, better still.
+    const afterShow = show && pa.returnStart >= show.end - 15 * MINUTE && pa.returnStart <= show.end + AFTER_SHOW_WINDOW_MIN * MINUTE ? show : null;
+    const value = (gain / (pa.priceCents / 100)) * (priority === 'must' ? 2 : 1) * (afterShow ? 1.5 : 1);
     if (!best || value > best.value) {
       best = {
         attractionId: id,
@@ -92,11 +102,43 @@ export function advisePremierAccess(input: PaAdviceInput): PaAdvice | null {
         groupPriceCents: pa.priceCents * input.profile.size,
         returnStart: pa.returnStart,
         returnEnd: pa.returnEnd,
+        afterShow,
         value,
       };
     }
   }
   if (!best) return null;
-  const { attractionId, name, standbyMin, gainMin, priceCents, groupPriceCents, returnStart, returnEnd } = best;
-  return { attractionId, name, standbyMin, gainMin, priceCents, groupPriceCents, returnStart, returnEnd };
+  const { attractionId, name, standbyMin, gainMin, priceCents, groupPriceCents, returnStart, returnEnd, afterShow } = best;
+  return { attractionId, name, standbyMin, gainMin, priceCents, groupPriceCents, returnStart, returnEnd, afterShow };
+}
+
+/** A ride of the day's plan where a Premier Access would save the most. */
+export interface PaGain {
+  readonly id: string;
+  readonly name: string;
+  readonly waitMin: number;
+  readonly gainMin: number;
+}
+
+/** Below this planned standby wait (minutes), a Premier Access is not worth suggesting. */
+export const PA_BALANCE_MIN_WAIT = 30;
+
+/**
+ * « Bilan coupe-file » of a day to come: the must-do rides of the plan with a Premier Access and
+ * a long planned standby, best first (at most 3). Prices and windows are only known on the day.
+ */
+export function paBalance(plan: Plan, catalog: ReadonlyMap<string, Place>, wishes: ReadonlyMap<string, Priority>): { readonly rides: readonly PaGain[]; readonly totalMin: number } {
+  const seen = new Set<string>();
+  const rides: PaGain[] = [];
+  for (const s of plan.steps) {
+    if (s.kind !== 'ride' || s.queue !== 'standby' || seen.has(s.targetId)) continue;
+    const place = catalog.get(s.targetId);
+    if (place?.kind !== 'ride' || !place.premierAccess || wishes.get(s.targetId) !== 'must') continue;
+    if (s.waitMin < PA_BALANCE_MIN_WAIT) continue;
+    seen.add(s.targetId);
+    rides.push({ id: s.targetId, name: place.name, waitMin: s.waitMin, gainMin: s.waitMin - PA_RESIDUAL_WAIT_MIN });
+  }
+  rides.sort((a, b) => b.gainMin - a.gainMin);
+  const top = rides.slice(0, 3);
+  return { rides: top, totalMin: top.reduce((t, r) => t + r.gainMin, 0) };
 }

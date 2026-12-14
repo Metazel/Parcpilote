@@ -217,7 +217,7 @@ export function AboutScreen({ go, onboarding }: { go: (tab: Tab) => void; onboar
         <h2 id="sources-title">Sources et licences</h2>
         <ul class="plain">
           <li>
-            Temps d’attente, séances et horaires : <ExternalLink href="https://themeparks.wiki/">ThemeParks.wiki</ExternalLink>.
+            Temps d’attente, séances et horaires : <ExternalLink href="https://themeparks.wiki/">Powered by ThemeParks.wiki</ExternalLink>. Les relevés d’attente (moyennes par créneau, arrondies) sont calculés par ParcPilote à partir de ces attentes.
           </li>
           <li>
             Plans, allées et services : © les contributeurs <ExternalLink href="https://www.openstreetmap.org/copyright">OpenStreetMap</ExternalLink> (licence ODbL).

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatHM } from '../../domain/time';
 import type { ParkInfo, PlanStep } from '../../domain/types';
+import { paBalance } from '../../domain/premierAccess';
 import { type Forecast, type PrepDay, type SimStart, type StartAdvice, parkSwitches } from '../../state/store';
 import { ParkSwitchNote, ProgramVisit, SimulationPanel, StartAdvicePanel } from '../components/Visit';
 import { useAppState, useStore } from '../context';
@@ -252,10 +253,33 @@ export function StartCard({ forecast, parks }: { forecast: Forecast; parks: read
   );
 }
 
+/** « Bilan coupe-file » of a day to come: what a Premier Access on the longest musts would save. */
+function PaBalance({ forecast }: { forecast: Forecast }) {
+  const { catalog, persisted } = useAppState();
+  const balance = paBalance(forecast.plan, catalog, new Map(persisted.wishes));
+  if (balance.rides.length === 0) return null;
+  return (
+    <section class="panel" aria-labelledby="pa-balance-title">
+      <h2 id="pa-balance-title">Bilan coupe-file</h2>
+      <p>
+        Avec le Premier Access sur {balance.rides.map((r) => r.name).join(' et ')} : environ <strong>{minutes(balance.totalMin)}</strong> d’attente en moins, à consacrer aux attractions suivantes.
+      </p>
+      <ul>
+        {balance.rides.map((r) => (
+          <li key={r.id}>
+            {r.name} : {minutes(r.waitMin)} d’attente prévue, environ {minutes(r.gainMin)} gagnées
+          </li>
+        ))}
+      </ul>
+      <p class="hint">Prix et créneaux à vérifier le jour même dans l’application officielle. Pendant l’attente d’un spectacle, ParcPilote conseille un créneau qui commence juste après.</p>
+    </section>
+  );
+}
+
 /** Plan of a day to come, from the opening, with typical waits. */
 function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
   const store = useStore();
-  const { persisted, catalog, resort, pois } = useAppState();
+  const { persisted, catalog, resort, pois, waitModel } = useAppState();
   const [forecast, setForecast] = useState<Forecast | null | 'loading'>('loading');
   const [offline, setOffline] = useState<string | null>(null);
   const [advice, setAdvice] = useState<StartAdvice | null>(null);
@@ -337,12 +361,15 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
         {opens.length > 0
           ? `Ouvert de ${formatHM(Math.min(...opens.map((h) => h.open)))} à ${formatHM(Math.max(...opens.map((h) => h.close)))}, ${forecast.published ? 'horaires officiels publiés' : 'horaires habituels, à vérifier sur le site officiel'}. `
           : 'Le parc n’ouvre pas ce jour-là. '}
-        Attentes estimées d’après une journée type : le jour J, le plan suivra les attentes en direct.
+        {waitModel
+          ? 'Attentes estimées d’après les relevés des dernières semaines pour ce type de jour : le jour J, le plan suivra les attentes en direct.'
+          : 'Attentes estimées d’après une journée type : le jour J, le plan suivra les attentes en direct.'}
       </p>
       <div class="plan-layout">
         <div class="plan-route">
           {advice && !sim && <StartAdvicePanel advice={advice} chosen={start ?? advice.advised} onChoose={(p) => setStartChoice(p)} />}
           <StartCard forecast={forecast} parks={resort.parks} />
+          <PaBalance forecast={forecast} />
           {plan.steps.length > 0 && (
             <>
               <h2>Déroulé prévu</h2>

@@ -25,7 +25,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | Changements de parc / de land | 0 / 0 |
 | Plans recalculés | 7 |
 | Premier Access acheté | 0 € |
-| Requêtes au flux | osm 1, destinations 1, children 1, live 14, schedule 1, meteo 12 |
+| Requêtes au flux | osm 1, other 1, destinations 1, children 1, live 14, schedule 1, meteo 12 |
 
 ## Journée en accéléré
 
