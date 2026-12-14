@@ -62,7 +62,7 @@ export function PrepareVisit({ go, hooks = { smallestHeightCm: null, onSettings:
       {days.length === 0 && (
         <details class="day-style">
           <summary>Choisir un profil de visite</summary>
-          <StyleChooser dateKey={null} label="" smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} />
+          <StyleChooser dateKey={null} label="" smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} compact />
         </details>
       )}
       {days.length > 0 && (
@@ -122,10 +122,22 @@ function PreparedDay({ visit, go, hooks }: { visit: PlannedVisit; go: ((tab: Tab
           </legend>
           {resort.parks.map((p) => (
             <label key={p.id} class="toggle">
-              <input type="checkbox" checked={chosen.includes(p.id)} disabled={chosen.length === 1 && chosen.includes(p.id)} onChange={(e) => toggle(p.id, (e.target as HTMLInputElement).checked)} />
+              <input
+                type="checkbox"
+                checked={chosen.includes(p.id)}
+                aria-describedby={`parks-hint-${visit.dateKey}`}
+                onClick={(e) => {
+                  // At least one park a day: the last one stays ticked.
+                  if (chosen.length === 1 && chosen.includes(p.id)) e.preventDefault();
+                }}
+                onChange={(e) => toggle(p.id, (e.target as HTMLInputElement).checked)}
+              />
               <span>{p.name}</span>
             </label>
           ))}
+          <p class="hint" id={`parks-hint-${visit.dateKey}`}>
+            Au moins un parc par journée.
+          </p>
         </fieldset>
       )}
       <details class="day-style">
@@ -133,7 +145,7 @@ function PreparedDay({ visit, go, hooks }: { visit: PlannedVisit; go: ((tab: Tab
           Profil de visite<span class="visually-hidden"> du {label}</span>
           {visit.style ? ` : ${STYLE_LABEL[visit.style]}` : ''}
         </summary>
-        <StyleChooser dateKey={visit.dateKey} label={label} smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} />
+        <StyleChooser dateKey={visit.dateKey} label={label} smallestHeightCm={hooks.smallestHeightCm} onSettings={hooks.onSettings} compact />
       </details>
       <div class="row">
         {go && (

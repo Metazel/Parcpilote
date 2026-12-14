@@ -698,7 +698,7 @@ def run_visit(browser: Browser) -> None:
         for name in ("Peter Pan's Flight", "Big Thunder Mountain", "Crush's Coaster", "The Twilight Zone Tower of Terror"):
             set_priority(page, name, "Incontournable")
         tab(page, "Plan")
-        day = page.locator("#plan-day option", has_text="jeudi 22 octobre").first.get_attribute("value")
+        day = page.locator("#plan-day option", has_text="jeu. 22 oct.").first.get_attribute("value")
         page.get_by_label("Jour", exact=True).select_option(value=day)
         advice = page.get_by_role("region", name="Par quel parc commencer ?")
         expect(advice).to_contain_text("Je vous conseille de commencer par")
@@ -773,7 +773,10 @@ def run_visit(browser: Browser) -> None:
         expect(days.get_by_role("listitem")).to_have_count(2)
         days.get_by_role("group", name="Parcs du ven. 23 oct.").get_by_label("Disney Adventure World").uncheck()
         days.get_by_role("group", name="Parcs du sam. 24 oct.").get_by_label("Disneyland Park").uncheck()
-        expect(days.get_by_role("group", name="Parcs du sam. 24 oct.").get_by_label("Disney Adventure World")).to_be_disabled()
+        # The last park of a day stays ticked.
+        last = days.get_by_role("group", name="Parcs du sam. 24 oct.").get_by_label("Disney Adventure World")
+        last.click()
+        expect(last).to_be_checked()
         check_axe(page, "préparer la visite")
         if SHOTS:
             prep.screenshot(path=str(SHOTS / "33-preparer-la-visite.png"))

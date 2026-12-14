@@ -32,13 +32,16 @@ describe('profils de visite', () => {
       return { ...p, list: [...p.must, ...p.nice] };
     };
     const tribe = all('tribe');
-    expect(tribe.must.length).toBeGreaterThanOrEqual(5);
+    expect(tribe.must.length).toBe(4);
     expect(tribe.list.filter((p) => p.kind === 'ride').every((p) => intensity(p) !== 3 && minHeight(p) <= 95)).toBe(true);
     expect(tribe.must.every((p) => intensity(p) === 1 && minHeight(p) === 0)).toBe(true);
     expect(tribe.list.some((p) => p.kind === 'show')).toBe(true);
 
     const adults = await dlp(new MemoryStorage(), null);
     const thrill = adults.styleProposal('thrill', null);
+    expect(thrill.notes).toEqual([]);
+    // With a small child: the thrills left out, and the escapade to say so.
+    expect(s.styleProposal('thrill', null).notes.join()).toMatch(/Le plus petit \(95 cm\) n’a pas la taille pour \d+ attractions à sensations/);
     expect(thrill.must.map((p) => p.id)).toEqual(expect.arrayContaining(['dlp-big-thunder', 'dlp-indiana-jones']));
     expect(thrill.must.every((p) => intensity(p) === 3 || ['coaster', 'tower', 'drive'].includes(type(p) ?? ''))).toBe(true);
     expect([...thrill.must, ...thrill.nice].some((p) => p.kind === 'show')).toBe(false);

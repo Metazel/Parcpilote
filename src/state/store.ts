@@ -2230,6 +2230,8 @@ export class AppStore {
   /** Forgets a prepared day (what was moved to it goes back to the first day of its park). */
   cancelVisit(dateKey: string): void {
     this.persist({ visits: this.state.persisted.visits.filter((v) => !(v.dest === this.def.id && v.dateKey === dateKey)) });
+    // The list and the plan no longer show a day that is gone.
+    if (this.state.listDay === dateKey) this.set({ listDay: null });
     if (dateKey === this.realDay()) {
       this.set({ arrivalAt: null });
       this.recompute();
@@ -2243,6 +2245,9 @@ export class AppStore {
   /** Today's prepared day, waiting for « On commence ». */
   visitWaiting(): PlannedVisit | null {
     const v = this.visitOn(this.realDay());
+    // Prepared on the day itself, once the visit is under way: nothing to start (and the
+    // group's position must not jump back to the gates).
+    if (v && !v.started && this.state.persisted.day.done.length > 0) return null;
     return v && !v.started ? v : null;
   }
 
@@ -2383,7 +2388,10 @@ export class AppStore {
    * or at a session it imposes (minute of the day). `dateKey` null: today, as it goes.
    */
   showChoice(showId: string, dateKey: string | null): 'none' | 'best' | number {
-    const wished = this.state.persisted.wishes.some(([id]) => id === showId);
+    // « Au meilleur moment » on that day only if the show is planned on it (prepared days).
+    const day = dateKey ?? this.realDay();
+    const chosen = this.visitOn(day) ? this.daysOf(showId).chosen : null;
+    const wished = this.state.persisted.wishes.some(([id]) => id === showId) && (chosen === null || chosen === day || chosen === '*');
     if (dateKey === null) {
       const pick = this.state.persisted.day.shows.find((x) => x.showId === showId);
       return pick ? pick.start : wished ? 'best' : 'none';
@@ -2405,8 +2413,9 @@ export class AppStore {
         if (!(this.state.snapshot?.showtimes[showId] ?? []).includes(choice)) return;
         this.pickShow(showId, choice);
       }
-      // A session is imposed: the show is no longer left to the plan, on any day.
-      if (this.state.persisted.wishes.some(([id]) => id === showId)) this.setWish(showId, null);
+      // A session is imposed that day: the show is no longer left to the plan, unless another
+      // prepared day still counts on it.
+      if (this.state.persisted.wishes.some(([id]) => id === showId) && !this.plannedElsewhere(showId, dateKey)) this.setWish(showId, null);
       return;
     }
     if (v) {
@@ -2417,9 +2426,26 @@ export class AppStore {
       this.pickShow(showId, null);
     }
     const wished = this.state.persisted.wishes.some(([id]) => id === showId);
-    if (choice === 'best' && !wished) this.setWish(showId, 'must');
-    else if (choice === 'none' && wished) this.setWish(showId, null);
-    else this.recompute();
+    const day = dateKey ?? this.realDay();
+    const { options, chosen } = this.daysOf(showId);
+    const prepared = this.visitOn(day) !== null && options.length > 1;
+    if (choice === 'best') {
+      if (!wished) this.setWish(showId, 'must');
+      // Several prepared days visit its park: the show goes to this one.
+      if (prepared && chosen !== day && chosen !== '*') this.setDayOf(showId, day);
+    } else if (wished) {
+      // Not that day: other prepared days keep it.
+      if (prepared && chosen === '*') this.setDayOf(showId, options.find((v) => v.dateKey !== day)!.dateKey);
+      else if (!prepared || chosen === day) this.setWish(showId, null);
+    }
+    this.recompute();
+  }
+
+  /** Another prepared day than `dateKey` (null: today) counts on a show left to the plan. */
+  private plannedElsewhere(showId: string, dateKey: string | null): boolean {
+    const day = dateKey ?? this.realDay();
+    const { options, chosen } = this.daysOf(showId);
+    return options.some((v) => v.dateKey !== day) && chosen !== day;
   }
 
   /**

@@ -8,7 +8,7 @@ import type { Tab } from '../context';
 import { Glyph } from '../components/Glyph';
 import { ShareButton } from '../components/ShareButton';
 import { listLink, planText } from '../sharePlan';
-import { MEAL_MODE_LABEL, QUEUE_LABEL, REASON_LABEL, STEP_LABEL, minutes, parkClass, stepTitle } from '../format';
+import { MEAL_MODE_LABEL, QUEUE_LABEL, REASON_LABEL, STEP_LABEL, minutes, parkClass, stepTitle, dayShort } from '../format';
 
 const DAY = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' });
 const dayLabel = (dateKey: string) => DAY.format(new Date(`${dateKey}T12:00:00Z`));
@@ -324,7 +324,8 @@ function ForecastView({ day, go }: { day: PrepDay; go: (tab: Tab) => void }) {
   const { plan, snapshot } = forecast;
   const nameOf = (id: string) => catalog.get(id)?.name ?? id;
   const opens = Object.values(snapshot.hours);
-  const wishedShows = persisted.wishes.some(([id]) => catalog.get(id)?.kind === 'show') || Object.keys(visit?.shows ?? {}).length > 0;
+  // Shows wanted that day (a prepared day: its own share of the list).
+  const wishedShows = persisted.wishes.some(([id]) => catalog.get(id)?.kind === 'show' && (!visit || [day.dateKey, '*'].includes(store.daysOf(id).chosen ?? ''))) || Object.keys(visit?.shows ?? {}).length > 0;
   return (
     <div>
       {visit && resort.parks.length > 1 && (
@@ -433,8 +434,9 @@ export function PlanScreen({ go }: { go: (tab: Tab) => void }) {
           <option value="">Aujourd’hui, en direct</option>
           {[...days, ...(day && !days.some((d) => d.dateKey === day.dateKey) ? [day] : [])].map((d) => (
             <option key={d.dateKey} value={d.dateKey}>
-              {dayLabel(d.dateKey)}
-              {d.published ? '' : ' (horaires habituels)'}
+              {dayShort(d.dateKey)}
+              {store.visitOn(d.dateKey) ? ' · journée préparée' : ''}
+              {d.published ? '' : ' · horaires habituels'}
             </option>
           ))}
         </select>

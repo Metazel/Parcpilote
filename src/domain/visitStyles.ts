@@ -130,7 +130,10 @@ export function proposeStyle(style: VisitStyle, input: StyleInput): StyleProposa
 
   switch (style) {
     case 'thrill': {
-      const strong = rides.filter((k) => fits(k) && (k.intensity === 3 || (k.type !== null && THRILL_TYPES.has(k.type) && k.intensity !== 1)));
+      const thrilling = (k: Known) => k.intensity === 3 || (k.type !== null && THRILL_TYPES.has(k.type) && k.intensity !== 1);
+      const strong = rides.filter((k) => fits(k) && thrilling(k));
+      const tooSmall = rides.filter((k) => !fits(k) && thrilling(k)).length;
+      if (tooSmall >= 3) notes.push(`Le plus petit (${input.smallestHeightCm} cm) n’a pas la taille pour ${tooSmall} attractions à sensations : l’« escapade des grands » (Maintenant) permet aux plus grands d’en faire pendant que le groupe continue.`);
       must = pick(strong, 8);
       const rest = rides.filter((k) => fits(k) && !must.includes(k.ride) && (strong.includes(k) || (k.intensity === 2 && k.type !== 'kids')));
       nice = pick(rest, 8);
@@ -139,7 +142,8 @@ export function proposeStyle(style: VisitStyle, input: StyleInput): StyleProposa
     case 'tribe': {
       if (input.smallestHeightCm === null) notes.push('Indiquez la taille du plus petit dans « Qui vient » : les attractions trop grandes pour lui seront écartées.');
       const gentle = rides.filter((k) => fits(k) && k.min === 0 && k.intensity === 1 && (k.type === null || LITTLE_TYPES.has(k.type)));
-      must = pick(gentle, 6);
+      // Few incontournables: with little ones, every one of them must really happen.
+      must = pick(gentle, 4);
       nice = pick(
         rides.filter((k) => !must.includes(k.ride) && fits(k) && (gentle.includes(k) || (k.type !== null && ['kids', 'play', 'transport'].includes(k.type) && k.intensity !== 3))),
         8,
@@ -183,7 +187,7 @@ export function proposeStyle(style: VisitStyle, input: StyleInput): StyleProposa
         if (k.type === 'kids' || (count.get(k.type) ?? 0) >= 2) continue;
         count.set(k.type, (count.get(k.type) ?? 0) + 1);
         must.push(k.ride);
-        if (must.length >= 8) break;
+        if (must.length >= 6) break;
       }
       nice = [
         ...pick(
@@ -199,7 +203,7 @@ export function proposeStyle(style: VisitStyle, input: StyleInput): StyleProposa
       const calm = rides.filter((k) => fits(k) && k.type !== null && STEP_FREE_TYPES.has(k.type) && k.intensity !== 3);
       must = pick(
         calm.filter((k) => k.intensity === 1 || k.type === 'dark'),
-        6,
+        4,
       );
       nice = [
         ...pick(
