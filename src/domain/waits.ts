@@ -39,9 +39,10 @@ const BLEND_HORIZON_MIN = 120;
  * from the wait posted now, the intraday curve and the user's local correction.
  * Minutes-of-day are passed in so the planner's hot loop avoids timezone formatting.
  */
-export function predictWaitAt(posted: number, nowMinOfDay: number, arrivalMinOfDay: number, aheadMin: number, correction?: WaitCorrection): number {
+export function predictWaitAt(posted: number, nowMinOfDay: number, arrivalMinOfDay: number, aheadMin: number, correction?: WaitCorrection, usualRatio?: number | null): number {
   const w = clamp(Math.max(0, aheadMin) / BLEND_HORIZON_MIN, 0, 1);
-  const ratio = crowdFactor(arrivalMinOfDay) / crowdFactor(nowMinOfDay);
+  // The ride's own usual day when known (historique des attentes), else the generic curve.
+  const ratio = usualRatio ?? crowdFactor(arrivalMinOfDay) / crowdFactor(nowMinOfDay);
   let pred = posted * (1 - w + w * ratio);
   if (correction && correction.samples > 0) {
     // Trust the correction progressively (full weight from 3 reports).

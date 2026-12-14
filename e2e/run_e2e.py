@@ -57,6 +57,18 @@ def shot(page: Page, name: str) -> None:
 
 
 SITE_OSM = re.compile(r".*/osm/[a-z0-9-]+\.json(\?.*)?$")
+SITE_ATTENTE = re.compile(r".*/attente/[a-z0-9-]+\.json(\?.*)?$")
+
+
+def wait_model_body() -> str:
+    """A wait model as the site serves it (rounded statistics): Peter Pan usually quiet 13:00–14:00 on weekdays."""
+    def curve(base: int, lull: bool = False, down: int = 0) -> dict:
+        w = [None] * 2 + [base] * 28 + [None] * 2
+        if lull:
+            w[10] = w[11] = 20
+        return {"w": w, "sd": [None if v is None else 5 for v in w], "n": 240, "down": down}
+    updated = int((DAY_10H - timedelta(days=2)).timestamp() * 1000)
+    return json.dumps({"v": 1, "dest": "dlp", "updatedAt": updated, "attribution": "Statistiques ParcPilote", "rides": {"dlp-peter-pan": {"wd": curve(60, lull=True)}, "dlp-big-thunder": {"wd": curve(50, down=15)}}})
 
 
 def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) -> str:
@@ -71,7 +83,7 @@ def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) ->
     })
 
 
-def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, meteo: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
+def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, meteo: str | None = None, attente: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
     # Park weather (Open-Meteo): offline unless a scenario provides an answer.
@@ -85,6 +97,11 @@ def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, til
         ctx.route(SITE_OSM, lambda route: route.fulfill(status=404, body="", content_type="text/plain"))
     else:
         ctx.route(SITE_OSM, lambda route: route.fulfill(status=200, body=site_osm, content_type="application/json"))
+    # Wait models served by the site (relevé des attentes): absent unless a scenario provides one.
+    if attente is None:
+        ctx.route(SITE_ATTENTE, lambda route: route.fulfill(status=404, body="", content_type="text/plain"))
+    else:
+        ctx.route(SITE_ATTENTE, lambda route: route.fulfill(status=200, body=attente, content_type="application/json"))
     if live_mock:
         ctx.route("https://api.themeparks.wiki/**", lambda route: route.fulfill(**mock_api(route.request.url)))
     else:
@@ -644,6 +661,49 @@ def run_live(browser: Browser) -> None:
     evening()
     ctx.close()
 
+    axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
+
+    ctx, page, errors = new_page(browser, live_mock=True, attente=wait_model_body(), bypass_csp=True)
+
+    @scenario("Relevés des attentes, notes et avis récents : creux habituels, pannes, note sur le billet, crédit ThemeParks.wiki (RGAA)")
+    def insights():
+        onboard(page, child_cm=None, budget=0)
+        peter = page.get_by_role("group", name="Peter Pan's Flight")
+        expect(peter.locator(".usual-times")).to_have_text("D’habitude en semaine : environ 55 min\u00a0; moins d’attente 13 h–14 h (≈ 20 min).")
+        expect(page.get_by_role("group", name="Big Thunder Mountain").locator(".usual-times")).to_contain_text("Souvent arrêtée (15 % du temps relevé).")
+        facts = page.locator("details.park-facts")
+        facts.locator("summary").click()
+        expect(facts).to_contain_text("Peter Pan's Flight : environ 55 min")
+        expect(facts.get_by_role("link", name=re.compile("Powered by ThemeParks.wiki"))).to_have_attribute("href", "https://themeparks.wiki/")
+        reviews = peter.get_by_role("link", name=re.compile("Avis récents"))
+        href = reviews.get_attribute("href") or ""
+        assert href.startswith("https://www.google.com/search?q=") and "tbs=qdr:m" in href and "Peter%20Pan" in href, href
+        expect(reviews).to_have_attribute("rel", re.compile("noopener"))
+        peter.get_by_role("button", name="Ajouter une note sur Peter Pan's Flight").click()
+        note = peter.get_by_label("Ma note sur Peter Pan's Flight")
+        note.fill("Faire à l’ouverture <b>vite</b>")
+        note.blur()
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        check_axe(page, "relevés, avis récents et notes")
+        tab(page, "Maintenant")
+        expect(page.locator(".ticket-note")).to_have_text("Votre note : Faire à l’ouverture <b>vite</b>")
+        assert page.locator(".ticket-note b").count() == 0
+        expect(page.locator(".live-credit").get_by_role("link", name="Powered by ThemeParks.wiki")).to_be_visible()
+        page.reload()
+        tab(page, "Ma liste")
+        expect(page.get_by_label("Ma note sur Peter Pan's Flight")).to_have_value("Faire à l’ouverture <b>vite</b>")
+        assert not [e for e in errors if "pageerror" in e or "dialog" in e], errors
+        shot(page, "28-releves")
+
+    insights()
+    ctx.close()
+
 
 def run_visit(browser: Browser) -> None:
     """0.9.0 : préparer une visite à venir, imprévus pendant la visite, enfants d'abord."""
@@ -705,6 +765,9 @@ def run_visit(browser: Browser) -> None:
         radios = advice.get_by_role("radiogroup", name="Commencer par").get_by_role("radio") if advice.get_by_role("radiogroup").count() else advice.get_by_role("radio")
         expect(radios).to_have_count(2)
         expect(page.locator("section.start-card")).to_contain_text("Changer de parc vers")
+        balance = page.get_by_role("region", name="Bilan coupe-file")
+        expect(balance).to_contain_text(re.compile(r"Avec le Premier Access sur .+ : environ \d"))
+        expect(balance).to_contain_text("Prix et créneaux à vérifier le jour même")
         # The group forces the other park: the day is organised again.
         other = advice.locator("label.choice", has=page.locator("input:not(:checked)"))
         other_name = other.locator("strong").inner_text()

@@ -192,6 +192,37 @@ export interface PersistedState {
   readonly dayOf: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** Destination → show id → sessions last seen in the live feed (minutes of the day), 30 days. */
   readonly seenShows: Readonly<Record<string, Readonly<Record<string, SeenSessions>>>>;
+  /** Destination → place id → the visitor's own note (advice read, what to watch for). */
+  readonly notes: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
+/** Longest note on a place, and most notes per park. */
+export const NOTE_MAX = 280;
+const NOTES_MAX = 300;
+
+/** A note as stored: plain text, no control character, trimmed, bounded; null if empty. */
+export function cleanNote(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length === 0 ? null : t.slice(0, NOTE_MAX);
+}
+
+function parseNotes(v: unknown): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  if (!isRecord(v)) return out;
+  for (const [d, map] of Object.entries(v)) {
+    const dest = oneOf(d, DESTINATION_IDS);
+    if (!dest || !isRecord(map)) continue;
+    const m: Record<string, string> = {};
+    for (const [k, note] of Object.entries(map).slice(0, NOTES_MAX)) {
+      const id = safeId(k);
+      const text = cleanNote(note);
+      if (id && text) m[id] = text;
+    }
+    out[dest] = m;
+  }
+  return out;
 }
 
 /** Sessions of a show seen on a day the park was open: « séances habituelles » for days to come. */
@@ -281,6 +312,7 @@ export function defaultState(now: number): PersistedState {
     visits: [],
     dayOf: {},
     seenShows: {},
+    notes: {},
   };
 }
 
@@ -865,6 +897,7 @@ export function loadState(storage: StorageLike, now: number): PersistedState {
     visits: parseVisits(json.visits, json.visit, now),
     dayOf: parseDayOf(json.dayOf),
     seenShows: parseSeenShows(json.seenShows, now),
+    notes: parseNotes(json.notes),
   };
 }
 

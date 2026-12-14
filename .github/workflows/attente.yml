@@ -1,0 +1,158 @@
+# ParcPilote — historique des attentes (accord du propriétaire, 14/12/2026).
+#
+# Toutes les 15 minutes, pendant les heures d'ouverture, une lecture des attentes en direct de
+# chaque parc est intégrée à un modèle par attraction, type de jour (semaine, samedi, dimanche)
+# et demi-heure : attente habituelle, écart d'un jour à l'autre, part du temps en panne. Les
+# semaines récentes comptent plus (demi-vie de 4 semaines). Aucun relevé n'est conservé : seul le
+# modèle l'est, dans le cache du workflow.
+#
+#   record  : lit les attentes et met le modèle à jour (lecture seule, aucun droit d'écriture)
+#   propose : le lundi, contrôle le modèle arrondi et le pousse sur une branche attente-AAAA-MM-JJ
+#
+# La branche n'est jamais fusionnée ici : la maintenance du lundi ouvre la PR, qui passe les
+# contrôles « Vérifier », « Construire » et « Recette navigateur », puis la fusionne si elle ne
+# touche que static/attente/*.json.
+# Conditions de ThemeParks.wiki : lecture au plus toutes les 5 minutes ; statistiques dérivées
+# autorisées, jamais de republication des données elles-mêmes ; mention « Powered by ThemeParks.wiki ».
+# Sécurité : actions épinglées par empreinte (SHA), permissions minimales par job, aucun secret.
+# Le seul job qui peut écrire n'exécute aucun paquet npm et n'accepte que des fichiers
+# static/attente/<parc>.json valides.
+
+name: Historique des attentes
+
+on:
+  schedule:
+    # Relevé toutes les 15 minutes, de 7 h à minuit environ (heure de Paris).
+    - cron: "*/15 6-22 * * *"
+    # Publication hebdomadaire du modèle, le lundi vers 4 h 37 (avant la maintenance du lundi).
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      publier:
+        description: Publier le modèle arrondi (branche attente-AAAA-MM-JJ)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: attente
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Relever
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      publier: ${{ steps.mode.outputs.publier }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publier cette fois ?
+        id: mode
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT: ${{ inputs.publier }}
+        run: |
+          if [ "$SCHEDULE" = "37 3 * * 1" ] || [ "$INPUT" = "true" ]; then echo "publier=true" >> "$GITHUB_OUTPUT"; else echo "publier=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Reprendre le modèle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .historique
+          key: attente-${{ github.run_id }}
+          restore-keys: attente-
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Relever les attentes
+        env:
+          PUBLIER: ${{ steps.mode.outputs.publier }}
+        run: |
+          if [ "$PUBLIER" = "true" ]; then npm run attente -- --publier; else npm run attente; fi
+      - name: Garder le modèle
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .historique
+          key: attente-${{ github.run_id }}
+      - if: steps.mode.outputs.publier == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attente
+          path: static/attente/*.json
+          retention-days: 3
+          if-no-files-found: error
+
+  propose:
+    name: Proposer
+    needs: record
+    if: needs.record.outputs.publier == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: attente
+          path: ${{ runner.temp }}/attente
+      - name: Contrôler et copier le modèle
+        env:
+          SRC: ${{ runner.temp }}/attente
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, shutil
+          from pathlib import Path
+          src, dst = Path(os.environ["SRC"]), Path("static/attente")
+          dst.mkdir(parents=True, exist_ok=True)
+          attribution = "Statistiques ParcPilote calculées à partir des attentes publiées par les parcs (Powered by ThemeParks.wiki)."
+          slot = lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 300 and v % 5 == 0)
+          count = 0
+          for f in sorted(src.rglob("*")):
+              if f.is_dir():
+                  continue
+              rel = f.relative_to(src).as_posix()
+              if f.is_symlink() or not re.fullmatch(r"[a-z0-9-]{2,32}\.json", rel):
+                  raise SystemExit(f"fichier refusé : {rel!r}")
+              if f.stat().st_size > 1_000_000:
+                  raise SystemExit(f"fichier trop gros : {rel}")
+              data = json.loads(f.read_text(encoding="utf-8"))
+              ok = (
+                  isinstance(data, dict) and data.get("v") == 1 and data.get("dest") == rel[:-5]
+                  and data.get("attribution") == attribution and isinstance(data.get("updatedAt"), int)
+                  and isinstance(data.get("rides"), dict) and len(data["rides"]) <= 400
+              )
+              for rid, by in (data.get("rides") or {}).items() if ok else []:
+                  ok = ok and re.fullmatch(r"[A-Za-z0-9:._-]{1,80}", rid) is not None and isinstance(by, dict)
+                  for t, c in by.items() if ok else []:
+                      ok = ok and t in ("wd", "sat", "sun") and isinstance(c, dict)
+                      ok = ok and all(isinstance(c.get(k), list) and len(c[k]) == 32 and all(slot(v) for v in c[k]) for k in ("w", "sd"))
+                      ok = ok and isinstance(c.get("n"), int) and isinstance(c.get("down"), int) and 0 <= c["down"] <= 100
+              if not ok:
+                  raise SystemExit(f"contenu refusé : {rel}")
+              shutil.copyfile(f, dst / rel)
+              count += 1
+          if count == 0:
+              raise SystemExit("aucun fichier")
+          print(f"{count} fichier(s) contrôlé(s)")
+          PY
+      - name: Pousser la branche attente-AAAA-MM-JJ
+        run: |
+          git add static/attente
+          if git diff --cached --quiet; then
+            echo "Aucun changement."
+            exit 0
+          fi
+          branch="attente-$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "données : modèle des attentes du $(date -u +%Y-%m-%d) (statistiques, Powered by ThemeParks.wiki)"
+          git push --force origin "HEAD:refs/heads/${branch}"
+          echo "Branche ${branch} poussée." >> "$GITHUB_STEP_SUMMARY"

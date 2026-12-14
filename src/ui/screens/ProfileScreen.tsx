@@ -734,7 +734,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
       {!onboarding && <DataSettings />}
 
       <p class="footer-note">
-        Temps d'attente en direct fournis par <ExternalLink href="https://themeparks.wiki/">ThemeParks.wiki</ExternalLink> ; plans et lieux © les contributeurs{' '}
+        Temps d'attente en direct : <ExternalLink href="https://themeparks.wiki/">Powered by ThemeParks.wiki</ExternalLink> ; plans et lieux © les contributeurs{' '}
         <ExternalLink href="https://www.openstreetmap.org/copyright">OpenStreetMap</ExternalLink>. Application indépendante, non affiliée aux parcs proposés. Tailles minimales, durées,
         horaires et positions sont indicatifs : vérifiez-les sur place ou sur le <ExternalLink href={resort.def.site}>site officiel de {resort.def.name}</ExternalLink>.
       </p>

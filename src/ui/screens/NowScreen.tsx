@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { LiveCredit } from '../components/RideInsights';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../../domain/time';
 import type { PlanStep } from '../../domain/types';
 import { ESCAPE_MAX_RIDES, type PauseKind } from '../../state/storage';
@@ -131,6 +132,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
   const late = timed && step.latestDepartAt! < now;
   const booking = step.kind === 'easy-book';
   const held = state.persisted.day.easyAccess;
+  const note = step.targetId ? (state.persisted.notes[state.resort.def.id]?.[step.targetId] ?? null) : null;
 
   return (
     <section class={`sign ticket ${meal ? 'meal' : parkClass(state.resort.parks, step.position.park)}`} aria-labelledby="next-title">
@@ -152,6 +154,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
               : 'Où vous voulez, près de votre position'
             : whereLabel(place?.land ?? '', state.resort.parks, step.position.park)}
         </p>
+        {note && <p class="ticket-note">Votre note : {note}</p>}
       </div>
       <div class="ticket-perf" aria-hidden="true" />
       <div class="ticket-stub">
@@ -534,6 +537,11 @@ function PremierAccessAdvice() {
         Environ {advice.gainMin} min gagnées sur {advice.standbyMin} min d'attente prévue, pour {euros(advice.priceCents)} par personne (
         {euros(advice.groupPriceCents)} pour le groupe). Créneau proposé : {formatHM(advice.returnStart)}–{formatHM(advice.returnEnd)}.
       </p>
+      {advice.afterShow && (
+        <p>
+          Pendant l’attente de {advice.afterShow.name} (fin vers {formatHM(advice.afterShow.end)}) : ce créneau tombe juste après, la place gardée devient du temps gagné sur l’attraction suivante.
+        </p>
+      )}
       <p class="hint">L'achat se fait dans l'application officielle du parc. Enregistrez ensuite le créneau ici pour l'intégrer au plan.</p>
       {open ? (
         <form onSubmit={confirm} noValidate>
@@ -729,6 +737,7 @@ export function NowScreen({ go, report }: Props) {
       )}
 
       <Carnet />
+      <LiveCredit />
 
       {plan && (
         <dl class="summary">

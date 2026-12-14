@@ -29,6 +29,7 @@ import {
   type WaitCorrection,
 } from './types';
 import { SINGLE_RIDER_MIN_GAIN, crowdLevel, predictWaitAt, typicalWait } from './waits';
+import { type RideCurve, usualWait } from './waitModel';
 
 /**
  * Planner: a time-dependent orienteering problem with time windows, solved by a
@@ -149,6 +150,8 @@ export interface PlanInput {
   readonly leaveAt?: number | null | undefined;
   /** Ride id → busiest typical wait (minutes), when known: estimates waits not posted yet. */
   readonly typicalPeak?: ReadonlyMap<string, number> | undefined;
+  /** Usual day of each ride for the plan's day type (historique des attentes). */
+  readonly curves?: ReadonlyMap<string, RideCurve> | undefined;
   /** Pedestrian network distances (OpenStreetMap); straight-line model when absent. */
   readonly network?: NetworkFn | undefined;
 }
@@ -322,14 +325,25 @@ class Simulator {
     let v = this.standbyCache.get(key);
     if (v === undefined) {
       const live = this.input.snapshot.attractions[ride.id];
-      v = live?.standby == null ? this.unknownWait(ride, arrive) : predictWaitAt(live.standby, this.nowMin, this.minuteOfDay(arrive), (arrive - this.input.now) / MINUTE, this.input.corrections[ride.id]);
+      v = live?.standby == null ? this.unknownWait(ride, arrive) : predictWaitAt(live.standby, this.nowMin, this.minuteOfDay(arrive), (arrive - this.input.now) / MINUTE, this.input.corrections[ride.id], this.usualRatio(ride, arrive));
       this.standbyCache.set(key, v);
     }
     return v;
   }
 
-  /** No wait posted (before opening, or a feed without waits): the ride's typical day. */
+  /** How the ride's usual wait changes from now to `arrive` (its own day), or null if unknown. */
+  private usualRatio(ride: Attraction, arrive: number): number | null {
+    const curve = this.input.curves?.get(ride.id);
+    if (!curve) return null;
+    const a = usualWait(curve, this.minuteOfDay(arrive));
+    const b = usualWait(curve, this.nowMin);
+    return a !== null && b !== null && b >= 5 ? Math.min(3, Math.max(0.2, Math.max(a, 5) / b)) : null;
+  }
+
+  /** No wait posted (before opening, or a feed without waits): the ride's usual day, else a typical one. */
   private unknownWait(ride: Attraction, arrive: number): number {
+    const usual = usualWait(this.input.curves?.get(ride.id), this.minuteOfDay(arrive));
+    if (usual !== null) return Math.max(5, usual);
     const peak = this.input.typicalPeak?.get(ride.id) ?? PEAK_BY_INTENSITY[ride.intensity];
     return typicalWait(peak, this.minuteOfDay(arrive));
   }

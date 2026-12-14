@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.28.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.29.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -24,6 +24,8 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | Manger au parc, au restaurant ou non | Groupe : déjeuner et dîner sur le pouce, à table (avec réservation), en pique-nique ou sans pause, repris dans le prévisionnel. |
 | Choisir ce qui convient à chacun | Ma liste : **type** de chaque attraction (montagnes russes, parcours scénique, aquatique, manège, tour ou balancier, voitures, pour les petits, film ou simulateur, à pied, aire de jeux, train ou bateau), filtre par type, **tailles** (minimum, sans adulte, maximum) et **âge**, avec « À vérifier sur place » quand le chiffre vient d'un flux. **« Préciser »** : la famille note ce qu'indique le panneau à l'entrée ; gardé sur le téléphone, pris en compte par le plan et joint, si le testeur le veut, à son avis. |
 | Les enfants d'abord | Ma liste : filtre **« Pour les enfants »** (attractions douces ou faites pour eux, accessibles à la taille du plus petit, spectacles), puis « Incontournable » pour leurs préférées. Une attraction dont on ne sait rien n'y figure pas tant qu'elle n'est pas précisée. |
+| Je me renseigne avant d'y aller | Ma liste → **« Ce que disent les relevés »** : les attentes habituelles du type de jour (semaine, samedi, dimanche), les **creux qui reviennent** pour vos choix, les attractions souvent arrêtées. Sur chaque attraction : son attente habituelle et ses creux, **« Avis récents »** (recherche Google limitée au dernier mois, ouverte par vous) et **« Ma note »** (gardée sur le téléphone, rappelée sur le billet le jour J). Le plan place les longues files dans leurs creux habituels. |
+| Le coupe-file, une stratégie | Plan → Jour : **« Bilan coupe-file »** (minutes gagnées avec un Premier Access sur les incontournables les plus longs). Le jour J, pendant l'attente d'un spectacle, ParcPilote conseille de préférence un créneau qui commence **juste après** : la place gardée se transforme en temps gagné. |
 | Arrivé à l'entrée, par où commencer ? | Carte **« Par où commencer »** : l'heure à laquelle être à l'entrée (30 min avant l'ouverture, ou avant les Heures de Magie en Plus) et les trois premières étapes. Accessible depuis Maintenant quand le parc n'est pas encore ouvert. |
 | Il va pleuvoir, il fait chaud | Maintenant → **« Météo du parc »** : une image du ciel (soleil, nuages, pluie, orage, neige, brouillard, nuit ; dessin original, avec son texte) et les trois prochaines heures en images ; « Pluie dans 30 min (vers 15:30), pendant environ 45 min », « Il pleut : fin prévue dans 10 min », ou la chaleur ressentie ; pendant une averse, les attractions couvertes les plus proches (« On y va »), par forte chaleur le point d'eau le plus proche. Alerte une heure avant la pluie. Données Open-Meteo (pluie au quart d'heure, modèle AROME de Météo-France sur la France). |
 | Toilettes, eau, faim, s'asseoir, souvenirs | Maintenant → **« Un besoin ? »** : les trois lieux les plus proches en minutes de marche (toilettes, eau, restauration, bancs et abris, boutiques), et l'itinéraire tracé sur la carte. Avant l'heure de départ, la boutique la plus proche est proposée. |
@@ -124,6 +126,7 @@ e2e/        recette navigateur (Playwright)
 - Fiches d'attraction : précisions de la famille et tailles du flux gardées sur le téléphone (clés `parcpilote:fiches` et `parcpilote:fiches-flux`), validées à la relecture (types connus, tailles de 60 à 210 cm, âge de 0 à 18 ans, 400 attractions par parc au plus), effacées par « Effacer toutes mes données ». Requêtes du flux limitées à 3 à la fois et arrêtées après 10 échecs.
 - Données OpenStreetMap validées comme le reste (bornes géographiques, tailles, index) avant d'être utilisées ou relues depuis le cache, y compris la copie servie par le site.
 - Workflow « Données OpenStreetMap » (du 3 au 6 du mois vers 4 h, heure creuse d'Overpass ; chaque nuit ne retélécharge que les parcs dont la copie a plus de 20 jours, en repartant de la branche du mois si elle existe) : le job qui télécharge n'a aucun droit d'écriture ; celui qui écrit n'exécute aucun paquet npm, n'accepte que des fichiers `static/osm/<parc>.json` contrôlés et pousse une branche `donnees-osm-AAAA-MM`, jamais `main`. La PR passe les trois contrôles avant fusion.
+- Workflow « Historique des attentes » (`attente.yml`, toutes les 15 min de 7 h à minuit environ, jamais plus d'une fois par 5 min comme le demandent les conditions de ThemeParks.wiki) : un relevé du flux public de chaque parc en direct, replié dans un modèle (moyenne par demi-heure et type de jour, oubli progressif : les 4 dernières semaines pèsent le plus). Le relevé brut n'est jamais conservé ni publié ; l'état d'apprentissage reste dans le cache des Actions. Chaque lundi, le modèle arrondi (pas de 5 min, minimum de relevés) est proposé sur une branche `attente-AAAA-MM-JJ` (`static/attente/<parc>.json`, mention « Powered by ThemeParks.wiki ») : job de relevé en lecture seule, job d'écriture sans npm qui valide les fichiers. Aucune clé ni secret.
 - Hébergement recommandé : HTTPS statique, avec en en-têtes HTTP la même CSP plus `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` et `Referrer-Policy: no-referrer`.
 
 ## Mise en ligne
@@ -134,9 +137,9 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 301 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 323 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 77 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 78 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
@@ -167,6 +170,13 @@ Recette faite le 09/11/2026 sur les vrais flux ThemeParks.wiki et OpenStreetMap 
 ## Plans servis par le site (0.11.0)
 
 Le serveur public Overpass est souvent saturé (« at capacity », plus de 40 s constatés le 05/12/2026). Les données OpenStreetMap de chaque parc sont donc téléchargées une fois par mois par GitHub, contrôlées (structure, taille, attribution, réponse partielle refusée si elle perd plus de la moitié des allées) puis publiées avec le site. Le téléphone les lit sur le site lui-même : plus rapide, sans service tiers pendant la visite, et Overpass ne sert plus qu'en secours. Un parc dont le téléchargement échoue garde sa copie du mois précédent.
+
+## Historique des attentes et coupe-file (0.29.0)
+
+- **Relevés** : ParcPilote relève lui-même les attentes publiées (ThemeParks.wiki autorise d'enregistrer son propre historique depuis le flux en direct pour alimenter un produit, et d'en publier des statistiques dont on ne peut pas extraire le flux). Son API d'historique, qui demande une clé, n'est pas utilisée.
+- **Limites** : il faut 4 à 6 semaines de relevés pour des creux fiables ; un parc fermé l'hiver n'a pas de relevés avant sa réouverture ; trois types de jour seulement (semaine, samedi, dimanche), sans distinguer vacances scolaires ni événements.
+- **Avis récents** : un simple lien de recherche (Google, dernier mois) ouvert par le visiteur ; seul le texte de la recherche (nom de l'attraction et du parc) part vers Google à ce moment-là. Rien n'est copié des forums.
+- **Crédit** : « Powered by ThemeParks.wiki » affiché avec un lien partout où des attentes en direct apparaissent (conditions d'utilisation).
 
 ## Retours du banc d'essai (0.22.0)
 
