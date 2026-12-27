@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
+import { childrenOf, joinNames, whoRides, whoRidesText } from '../../domain/children';
 import { normalizeName } from '../../data/catalog';
 import { forChildren, isGraded } from '../../data/forecast';
 import { RIDE_TYPES, RIDE_TYPE_SHORT, factsOf, type RideType } from '../../domain/rideFacts';
@@ -32,8 +33,11 @@ function RideItem({ ride }: { ride: Attraction }) {
   const current = persisted.wishes.find(([id]) => id === ride.id)?.[1] ?? 'none';
   const live = snapshot?.attractions[ride.id];
   const allowed = !profile || heightAllowed(ride, profile);
-  // Too tall for the little ones, but the « grands » can go on an escapade.
-  const forBigs = !allowed && profile?.bigHeightCm != null && ride.minHeightCm <= profile.bigHeightCm;
+  // Too tall for the smallest, but others can go on an escapade.
+  const forBigs = !allowed && profile?.escape === true;
+  const children = profile ? childrenOf(profile) : [];
+  const who = whoRides(children, ride.minHeightCm, factsOf(ride)?.aloneHeightCm ?? null);
+  const whoLine = children.length > 0 ? whoRidesText(who, profile?.escape === true) : null;
   const band = waitBand(live);
   const name = `prio-${ride.id}`;
   const times = persisted.repeats[ride.id] ?? 1;
@@ -59,9 +63,10 @@ function RideItem({ ride }: { ride: Attraction }) {
           </button>
         </p>
       )}
-      <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} />
+      <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} withAdultShown={whoLine !== null} />
+      {whoLine && (allowed || forBigs) && <p class="hint who-rides">{whoLine}</p>}
       <UsualTimes id={ride.id} />
-      {forBigs && <p class="hint escape-hint">Escapade des grands : ils peuvent la faire pendant que le groupe continue (écran Maintenant).</p>}
+      {forBigs && <p class="hint escape-hint">Hors du plan du groupe : en escapade pendant que le groupe continue (écran Maintenant).</p>}
       {allowed || forBigs ? (
         <>
         <div class="segmented joined" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
@@ -93,7 +98,9 @@ function RideItem({ ride }: { ride: Attraction }) {
         )}
         </>
       ) : (
-        <p class="hint">Réservée aux personnes d'au moins {ride.minHeightCm} cm : retirée selon le profil du groupe.</p>
+        <p class="hint">
+          Réservée aux personnes d'au moins {ride.minHeightCm} cm{who.cannot.length > 0 && children.length > 1 ? ` (pas pour ${joinNames(who.cannot)})` : ''} : retirée selon le profil du groupe.
+        </p>
       )}
       <RideFactsEditor ride={ride} facts={facts} />
       <div class="row item-tools">

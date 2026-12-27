@@ -61,7 +61,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:01 | Appli | 32 min avant « Parade de l'après-midi » : on fait Le Passage Enchanté d'Aladdin. |
 | 16:05 | Imprévu | Coup de fatigue des grands-parents : pause à l’ombre, sans savoir combien de temps. |
 | 16:40 | Appli | Alerte : Pause de 35 min terminée : tout le programme tient encore. |
-| 16:40 | Appli | Alerte : Les grands sont de retour de Star Wars Hyperspace Mountain, puis Big Thunder Mountain : le groupe repart ensemble. |
+| 16:40 | Appli | Alerte : Hugo est de retour de Star Wars Hyperspace Mountain, puis Big Thunder Mountain : le groupe repart ensemble. |
 | 16:40 | Appli | « On a fini ! » après 35 min : 2 → 2 attractions au plan. |
 | 16:40 | Étape | Le Passage Enchanté d'Aladdin : abandonnée en cours de route ou de file. |
 | 17:06 | Étape | Le Passage Enchanté d'Aladdin (attente 5 min (annoncé 5)) : 16:56 → 17:06, 16 min à pied. |

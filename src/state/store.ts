@@ -1,4 +1,5 @@
 import { seedCatalog } from '../data/catalog';
+import { childrenOf, escapeCandidates, escapeLimit, escapeWho, smallestOf } from '../domain/children';
 import { feedLayer, feedRideEntities, osmLayer } from '../data/factsLayers';
 import { isCovered, refLayer } from '../data/rideRef';
 import { enrichCatalog, factsOf, type FactsPart, type RideType } from '../domain/rideFacts';
@@ -49,6 +50,7 @@ import {
   emptyDay,
   loadState,
   saveState,
+  MAX_GROUP_SIZE,
 } from './storage';
 
 /** What the visitor kept from a pasted programme (minutes after midnight). */
@@ -1334,11 +1336,12 @@ export class AppStore {
    * Rides the « grands » can do while the little ones cannot (height), open now, with the
    * time it takes to go, queue, ride and come back. Wished ones first, then the quickest.
    */
-  escapeOptions(): Array<{ readonly ride: Attraction; readonly walkMin: number; readonly waitMin: number; readonly totalMin: number; readonly wished: boolean }> {
+  escapeOptions(going?: readonly number[]): Array<{ readonly ride: Attraction; readonly walkMin: number; readonly waitMin: number; readonly totalMin: number; readonly wished: boolean }> {
     const { persisted, catalog, snapshot } = this.state;
-    const big = persisted.profile?.bigHeightCm ?? null;
-    const small = persisted.profile?.smallestHeightCm ?? null;
-    if (big === null || small === null || !snapshot) return [];
+    const profile = persisted.profile;
+    const small = profile?.smallestHeightCm ?? null;
+    if (!profile?.escape || small === null || !snapshot) return [];
+    const big = this.escapeHeight(going) ?? Infinity;
     const wishes = new Map(persisted.wishes);
     const out = [];
     for (const place of catalog.values()) {
@@ -1356,13 +1359,17 @@ export class AppStore {
    * The « grands » leave for a ride (or, already away, chain one more): when they should be
    * back, and where the group will be then.
    */
-  startEscape(rideId: string): void {
+  startEscape(rideId: string, going?: readonly number[]): void {
     const ride = this.state.catalog.get(rideId);
     const live = this.state.snapshot?.attractions[rideId];
     const profile = this.state.persisted.profile;
-    if (ride?.kind !== 'ride' || !live || live.standby === null || !profile || profile.bigHeightCm === null || ride.minHeightCm > profile.bigHeightCm) return;
-    const now = this.state.now;
     const prev = this.state.persisted.day.escape;
+    const limitCm = this.escapeHeight(going);
+    if (ride?.kind !== 'ride' || !live || live.standby === null || !profile?.escape || profile.smallestHeightCm === null) return;
+    if (ride.minHeightCm <= profile.smallestHeightCm || (limitCm !== null && ride.minHeightCm > limitCm)) return;
+    const now = this.state.now;
+    const children = childrenOf(profile);
+    const who = prev ? prev.who : escapeWho(children, going ?? escapeCandidates(children));
     if (prev && (prev.before.length + 1 >= ESCAPE_MAX_RIDES || prev.rideId === rideId)) return;
     const snapshot = this.state.snapshot;
     const entrances = snapshot ? entrancesOf(snapshot) : undefined;
@@ -1383,8 +1390,23 @@ export class AppStore {
       walkMin: Math.round((prev ? prev.walkMin : 0) + walkTo + meet.walkMin),
       offAt: Math.round(offAt),
       before: prev ? [...prev.before, { id: prev.rideId, name: prev.name, waitMin: prev.waitMin }] : [],
+      who: who === null ? null : who.slice(0, 120),
+      limitCm,
     };
     this.patchDay({ escape });
+  }
+
+  /**
+   * Height limit of an escapade: during one, the one of those who left; else the smallest of the
+   * children who go (default: every child taller than the smallest); null when only adults go.
+   */
+  private escapeHeight(going?: readonly number[]): number | null {
+    const e = this.state.persisted.day.escape;
+    if (e) return e.limitCm;
+    const profile = this.state.persisted.profile;
+    if (!profile) return null;
+    const children = childrenOf(profile);
+    return escapeLimit(children, going ?? escapeCandidates(children));
   }
 
   /** Where the group will be when the « grands » come off `ride` at `offAt`, and when they get there. */
@@ -1416,17 +1438,18 @@ export class AppStore {
     if (meet.name === e.meet) return;
     const returnAt = Math.round(meet.at);
     this.patchDay({ escape: { ...e, meet: meet.name, returnAt } });
-    this.pushAlert(`escape-meet:${e.since}:${meet.name ?? ''}`, 'warn', `Escapade : le plan a changé, les grands vous retrouveront ${meet.name ? `à ${meet.name}` : 'là où vous êtes'} vers ${formatHM(returnAt)}. Prévenez-les.`, true);
+    this.pushAlert(`escape-meet:${e.since}:${meet.name ?? ''}`, 'warn', `Escapade : le plan a changé, nouveau rendez-vous ${meet.name ? `à ${meet.name}` : 'là où vous êtes'} vers ${formatHM(returnAt)}. Prévenez ${e.who ?? 'les grands'}.`, true);
   }
 
   /** The « grands » are back: a stamp in the day's carnet, and the group goes on together. */
   endEscape(): void {
     const e = this.state.persisted.day.escape;
     if (!e) return;
-    const stamp = (id: string, name: string, waitMin: number, walkMin: number): LogEntry => ({ id, kind: 'ride', name: `${name} (les grands)`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, waitMin), walkMin: Math.min(240, walkMin), park: safeId(this.state.catalog.get(id)?.park) });
+    const who = e.who ?? 'les grands';
+    const stamp = (id: string, name: string, waitMin: number, walkMin: number): LogEntry => ({ id, kind: 'ride', name: `${name} (${who})`.slice(0, 80), at: this.state.now, waitMin: Math.min(600, waitMin), walkMin: Math.min(240, walkMin), park: safeId(this.state.catalog.get(id)?.park) });
     const entries = [...e.before.map((b) => stamp(b.id, b.name, b.waitMin, 0)), stamp(e.rideId, e.name, e.waitMin, e.walkMin)];
     this.patchDay({ escape: null, log: [...this.state.persisted.day.log, ...entries].slice(-LOG_MAX) });
-    this.pushAlert(`escape-end:${e.since}`, 'info', `Les grands sont de retour de ${[...e.before.map((b) => b.name), e.name].join(', puis ')} : le groupe repart ensemble.`);
+    this.pushAlert(`escape-end:${e.since}`, 'info', `${who.charAt(0).toUpperCase()}${who.slice(1)} ${e.who && !e.who.startsWith('les ') && !e.who.includes(' et ') ? 'est' : 'sont'} de retour de ${[...e.before.map((b) => b.name), e.name].join(', puis ')} : le groupe repart ensemble.`);
   }
 
   /**
@@ -1687,13 +1710,13 @@ export class AppStore {
   applyMerge(list: SharedList, size: number, smallest: number | null, keep: ReadonlySet<string>): boolean {
     const preview = this.mergePreview(list, size, smallest, keep);
     const profile = this.state.persisted.profile;
-    if (!preview || !profile || !Number.isInteger(size) || size < 1 || size > 30) return false;
+    if (!preview || !profile || !Number.isInteger(size) || size < 1 || size > MAX_GROUP_SIZE) return false;
     const kept = [...preview.both, ...preview.onlyMine, ...preview.onlyTheirs].filter((it) => keep.has(it.id));
     const repeats: Record<string, number> = { ...this.state.persisted.repeats };
     for (const [id, n] of Object.entries(list.repeats)) if (keep.has(id) && Number.isInteger(n) && n >= 2 && n <= MAX_REPEATS) repeats[id] = Math.max(repeats[id] ?? 1, n);
     for (const id of Object.keys(repeats)) if (!keep.has(id)) delete repeats[id];
     this.set({ pendingShare: null });
-    this.persist({ wishes: kept.map((it) => [it.id, it.priority] as const), repeats, profile: { ...profile, size, smallestHeightCm: smallest } });
+    this.persist({ wishes: kept.map((it) => [it.id, it.priority] as const), repeats, profile: withSmallest(profile, size, smallest) });
     this.recompute();
     this.pushAlert(`merge:${this.state.now}`, 'info', `Listes réunies : ${kept.length} attraction${kept.length > 1 ? 's' : ''} pour les ${size} personnes du groupe.`);
     return true;
@@ -2697,4 +2720,16 @@ function withSights(def: DestinationDef, catalog: ReadonlyMap<string, Place>, si
   const placed = placeFromSights(catalog, sights, parks);
   const named = def.osmNames ? nameFromSights(placed ?? catalog, sights) : null;
   return named ?? placed;
+}
+
+/**
+ * The group after two lists were merged: its size, and a child of the given height added when
+ * the other group has a smaller one (the merge form only asks for the smallest height).
+ */
+function withSmallest(profile: GroupProfile, size: number, smallest: number | null): GroupProfile {
+  const mine = childrenOf(profile);
+  const children = smallest !== null && (mine.length === 0 || smallest < (smallestOf(mine) ?? Infinity)) ? [...mine, { name: null, heightCm: smallest }] : [...mine];
+  // More children than people (or than 8): the tallest are left out, the smallest decides the plan.
+  const kept = children.length <= Math.min(size, 8) ? children : [...children].sort((a, b) => a.heightCm - b.heightCm).slice(0, Math.min(size, 8));
+  return { ...profile, size, children: kept, smallestHeightCm: smallestOf(kept), escape: profile.escape && kept.length > 0 };
 }

@@ -26,13 +26,13 @@ export function RideFactsTags({ facts }: { facts: RideFacts | null }) {
 }
 
 /** What the figures mean for this group, in words. */
-export function RideFactsHint({ facts, smallest }: { facts: RideFacts | null; smallest: number | null }) {
+export function RideFactsHint({ facts, smallest, withAdultShown = false }: { facts: RideFacts | null; smallest: number | null; withAdultShown?: boolean }) {
   if (!facts) return null;
   const lines: string[] = [];
   if (facts.unclearHeightCm !== null && (smallest === null || smallest < facts.unclearHeightCm)) {
     lines.push(`${facts.unclearHeightCm} cm indiqués, sans dire si c’est la taille minimale ou celle pour y aller sans adulte : vérifiez à l’entrée avant de faire la queue.`);
   }
-  if (facts.aloneHeightCm !== null && facts.aloneHeightCm > 0 && smallest !== null && smallest < facts.aloneHeightCm && (facts.minHeightCm === null || facts.minHeightCm <= smallest)) {
+  if (!withAdultShown && facts.aloneHeightCm !== null && facts.aloneHeightCm > 0 && smallest !== null && smallest < facts.aloneHeightCm && (facts.minHeightCm === null || facts.minHeightCm <= smallest)) {
     lines.push(`Sous ${facts.aloneHeightCm} cm, un adulte accompagne l’enfant.`);
   }
   if (lines.length === 0) return null;

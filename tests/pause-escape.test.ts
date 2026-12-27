@@ -66,9 +66,17 @@ describe('break with no set end (« On a fini ! »)', () => {
 });
 
 describe('« Escapade des grands »', () => {
-  const family = { ...DEFAULT_PROFILE, smallestHeightCm: 100, bigHeightCm: 145 };
+  const family = {
+    ...DEFAULT_PROFILE,
+    children: [
+      { name: 'Zoé', heightCm: 100 },
+      { name: 'Tom', heightCm: 145 },
+    ],
+    smallestHeightCm: 100,
+    escape: true,
+  };
 
-  it('offers the rides too tall for the little ones but not for the « grands »', async () => {
+  it('offers the rides too tall for the little one but not for those who go (Tom, with an adult)', async () => {
     const { s } = await demo({ t: at(11) }, family);
     const options = s.escapeOptions();
     expect(options.length).toBeGreaterThan(0);
@@ -78,6 +86,8 @@ describe('« Escapade des grands »', () => {
       expect(o.totalMin).toBeGreaterThanOrEqual(o.waitMin + o.ride.durationMin);
     }
     expect(options.some((o) => o.ride.id === 'dlp-indiana-jones')).toBe(true);
+    // Adults only: no height limit; Zoé is never a candidate (she is the smallest).
+    expect(s.escapeOptions([]).length).toBeGreaterThanOrEqual(options.length);
     // Nobody to leave: no escapade.
     const { s: adults } = await demo({ t: at(11) });
     expect(adults.escapeOptions()).toEqual([]);
@@ -104,7 +114,8 @@ describe('« Escapade des grands »', () => {
     s.tick();
     s.endEscape();
     expect(s.getState().persisted.day.escape).toBeNull();
-    expect(s.getState().persisted.day.log.at(-1)?.name).toBe('Indiana Jones and the Temple of Peril (les grands)');
+    expect(e.who).toBe('Tom');
+    expect(s.getState().persisted.day.log.at(-1)?.name).toBe('Indiana Jones and the Temple of Peril (Tom)');
   });
 
   it('chains a second ride, keeps the meeting place in step with the plan, and refuses a meeting before they are back', async () => {
@@ -129,26 +140,34 @@ describe('« Escapade des grands »', () => {
     if (moved.meet !== e.meet) expect(s.getState().alerts.some((a) => a.text.startsWith('Escapade : le plan a changé'))).toBe(true);
     // A meeting before they are back cannot gather the whole group.
     expect(s.setMeeting({ place: { id: null, label: 'Château', lat: 48.8732, lon: 2.7764 }, at: moved.returnAt - 10 * MINUTE, minutes: 15, with: null })).toBe(false);
-    expect(s.getState().alerts.some((a) => a.text.includes('les grands ne seront de retour que vers'))).toBe(true);
+    expect(s.getState().alerts.some((a) => a.text.includes('ne seront de retour que vers'))).toBe(true);
     clock.t = moved.returnAt;
     s.tick();
     s.endEscape();
-    expect(s.getState().persisted.day.log.slice(-2).map((l) => l.name)).toEqual(['Indiana Jones and the Temple of Peril (les grands)', 'Big Thunder Mountain (les grands)']);
+    expect(s.getState().persisted.day.log.slice(-2).map((l) => l.name)).toEqual(['Indiana Jones and the Temple of Peril (Tom)', 'Big Thunder Mountain (Tom)']);
   });
 
-  it('never sends the « grands » on a ride they are too small for', async () => {
-    const { s } = await demo({ t: at(11) }, { ...family, bigHeightCm: 120 });
+  it('never sends a child on a ride too tall for them; adults alone can go', async () => {
+    const { s } = await demo({ t: at(11) }, { ...family, children: [{ name: 'Zoé', heightCm: 100 }, { name: 'Léa', heightCm: 120 }] });
     s.startEscape('dlp-indiana-jones');
     expect(s.getState().persisted.day.escape).toBeNull();
+    s.startEscape('dlp-indiana-jones', []);
+    expect(s.getState().persisted.day.escape).toMatchObject({ who: 'les adultes', limitCm: null });
+    // Chained: the same people, so the same limit.
+    s.startEscape('dlp-big-thunder', [1]);
+    expect(s.getState().persisted.day.escape?.who).toBe('les adultes');
   });
 
-  it('the « grands » height only counts above the smallest member', () => {
-    const base = { ...DEFAULT_PROFILE, smallestHeightCm: 110 };
-    expect(parseProfile({ ...base, bigHeightCm: 140 })?.bigHeightCm).toBe(140);
-    expect(parseProfile({ ...base, bigHeightCm: 100 })?.bigHeightCm).toBeNull();
-    expect(parseProfile({ ...DEFAULT_PROFILE, bigHeightCm: 140 })?.bigHeightCm).toBeNull();
-    const old = { ...base } as Record<string, unknown>;
-    delete old.bigHeightCm;
-    expect(parseProfile(old)?.bigHeightCm).toBeNull();
+  it('reads profiles saved before v0.30 (one height, a height « des grands »)', () => {
+    const old = (patch: Record<string, unknown>) => {
+      const o = { ...DEFAULT_PROFILE, ...patch } as Record<string, unknown>;
+      delete o.children;
+      delete o.escape;
+      return o;
+    };
+    expect(parseProfile(old({ smallestHeightCm: 110, bigHeightCm: 140 }))).toMatchObject({ children: [{ name: null, heightCm: 110 }], smallestHeightCm: 110, escape: true });
+    expect(parseProfile(old({ smallestHeightCm: 110, bigHeightCm: 100 }))?.escape).toBe(false);
+    expect(parseProfile(old({ smallestHeightCm: 110 }))?.escape).toBe(false);
+    expect(parseProfile(old({ smallestHeightCm: null, bigHeightCm: 140 }))).toMatchObject({ children: [], smallestHeightCm: null, escape: false });
   });
 });
