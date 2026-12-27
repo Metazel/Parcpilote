@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { PRIORITY_DIRECT_WAIT_MIN, PRIORITY_PA_WAIT_MIN } from '../../domain/planner';
 import { CHILD_HEIGHT_RANGE, CHILD_NAME_MAX, MAX_CHILDREN, childrenOf } from '../../domain/children';
 import { formatHM, parkWallTime } from '../../domain/time';
 import { EASY_ACCESS_MAX_PARTY, type GroupProfile, type MealMode, type MealPref, type MealSlot, type Pace, type ParkId } from '../../domain/types';
@@ -30,6 +31,7 @@ interface Draft {
   startPark: ParkId;
   emhAccess: boolean;
   easyAccess: boolean;
+  priorityCard: boolean;
   /** « Escapade des grands »: some can leave the group for rides the little ones cannot do. */
   escape: boolean;
   /** Leaving time, "HH:MM", empty: until closing. */
@@ -37,10 +39,10 @@ interface Draft {
   showArrival: GroupProfile['showArrival'];
 }
 
-/** Members beyond the Carte Facilité party (holder + 4), who ride on their own. */
+/** Members beyond the card party (holder + 4), who ride on their own. */
 function othersOf(d: Draft): number {
   const size = Number(d.size);
-  return d.easyAccess && Number.isInteger(size) ? Math.max(0, size - EASY_ACCESS_MAX_PARTY) : 0;
+  return (d.easyAccess || d.priorityCard) && Number.isInteger(size) ? Math.max(0, size - EASY_ACCESS_MAX_PARTY) : 0;
 }
 
 /** Single Rider is offered to the whole group without child, or to the members outside the card party. */
@@ -252,6 +254,7 @@ function toDraft(p: GroupProfile): Draft {
     startPark: p.startPark,
     emhAccess: p.emhAccess,
     easyAccess: p.easyAccess,
+    priorityCard: p.priorityCard,
     escape: p.escape,
     leaveAt: p.leaveAtMin === null ? '' : hhmm(p.leaveAtMin),
     showArrival: p.showArrival,
@@ -272,6 +275,7 @@ function fromDraft(d: Draft): GroupProfile | null {
     startPark: d.startPark,
     emhAccess: d.emhAccess,
     easyAccess: d.easyAccess,
+    priorityCard: d.priorityCard,
     escape: d.hasChild && d.escape,
     leaveAtMin: d.leaveAt.trim() === '' ? null : minutesOf(d.leaveAt),
     showArrival: d.showArrival,
@@ -459,6 +463,10 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
   };
 
   const errorOf = (field: DraftField) => errors.find((x) => x.field === field)?.text ?? null;
+  const setCard = (card: 'none' | 'priority' | 'easy') => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, easyAccess: card === 'easy', priorityCard: card === 'priority' }));
+  };
   const setChild = (i: number, patch: Partial<ChildDraft>) => {
     setSaved(false);
     setDraft((d) => ({ ...d, children: d.children.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
@@ -482,6 +490,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
       ...draft,
       startPark: parks.some((p) => p.id === draft.startPark) ? draft.startPark : (parks[0]?.id ?? resort.def.id),
       easyAccess: features.easyAccess && draft.easyAccess,
+      priorityCard: features.easyAccess && draft.priorityCard,
       emhAccess: features.emh && draft.emhAccess,
     };
     const profile = found.length === 0 ? fromDraft(fixed) : null;
@@ -613,15 +622,27 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
           <h2 id="sec-access">Accès et files</h2>
           {features.easyAccess ? (
           <>
-          <label class="toggle">
-            <input
-              type="checkbox"
-              checked={draft.easyAccess}
-              aria-describedby={draft.easyAccess ? 'easy-hint' : undefined}
-              onChange={(e) => set('easyAccess', (e.target as HTMLInputElement).checked)}
-            />
-            <span>Une personne a la Carte Facilité (ALD)</span>
-          </label>
+          <fieldset class="access-card">
+            <legend>Carte d’accès de Disneyland Paris</legend>
+            <label class="toggle">
+              <input type="radio" name="access-card" checked={!draft.easyAccess && !draft.priorityCard} onChange={() => setCard('none')} />
+              <span>Aucune</span>
+            </label>
+            <label class="toggle">
+              <input type="radio" name="access-card" checked={draft.priorityCard} aria-describedby={draft.priorityCard ? 'priority-hint' : undefined} onChange={() => setCard('priority')} />
+              <span>Une personne a la Carte de Priorité (handicap)</span>
+            </label>
+            <label class="toggle">
+              <input type="radio" name="access-card" checked={draft.easyAccess} aria-describedby={draft.easyAccess ? 'easy-hint' : undefined} onChange={() => setCard('easy')} />
+              <span>Une personne a la Carte Facilité (ALD)</span>
+            </label>
+          </fieldset>
+          {draft.priorityCard && (
+            <p class="hint field-nested" id="priority-hint">
+              Le titulaire passe par l’accès dédié de l’attraction (souvent la sortie, ou la file Premier Access pour certaines), avec 4 accompagnateurs au plus, enfants compris ; il doit faire l’attraction. Accès prioritaire mais pas toujours immédiat : le plan compte environ {PRIORITY_DIRECT_WAIT_MIN} min, {PRIORITY_PA_WAIT_MIN} min par la file Premier Access. Spectacles et parades : espaces réservés, parfois 2 accompagnateurs seulement. Le Premier Access payant n’est plus conseillé.
+              {othersOf(draft) > 0 && ` Les ${othersOf(draft)} autres personnes font chaque attraction de leur côté et vous retrouvent à la sortie.`}
+            </p>
+          )}
           {draft.easyAccess && (
             <p class="hint field-nested" id="easy-hint">
               Le titulaire s'inscrit à l'entrée Premier Access d'une attraction et reçoit une heure de retour égale à l'attente ; une seule inscription à la fois. Le
@@ -648,7 +669,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
           </label>
           {!singleRiderOffered(draft) && (
             <p class="hint field-nested" id="sr-hint">
-              Jamais proposé quand un enfant est dans le groupe, sauf pour les personnes hors Carte Facilité.
+              Jamais proposé quand un enfant est dans le groupe, sauf pour les personnes hors carte d’accès.
             </p>
           )}
 

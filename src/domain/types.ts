@@ -160,6 +160,12 @@ export interface GroupProfile {
    */
   readonly easyAccess: boolean;
   /**
+   * A member holds the Disneyland Paris « Carte de Priorité » (recognised disability): a dedicated
+   * entrance, priority but not immediate (the exit, or the Premier Access queue on some rides),
+   * holder + up to 4 companions; the holder must ride. Never with `easyAccess` (one card).
+   */
+  readonly priorityCard: boolean;
+  /**
    * « Escapade des grands »: some (adults, taller children) can leave the group for a ride the
    * smallest cannot do, then rejoin it. Who goes is chosen each time.
    */
@@ -202,7 +208,7 @@ export interface WaitCorrection {
 }
 
 /** `easy`: Premier Access entrance at the return time given with the Carte Facilité. */
-export type QueueKind = 'standby' | 'single' | 'premier' | 'easy';
+export type QueueKind = 'standby' | 'single' | 'premier' | 'easy' | 'priority';
 
 /** `easy-book`: go to the ride and register the Carte Facilité holder (return time). */
 export type StepKind = 'ride' | 'show' | 'meal' | 'pa' | 'easy-book';

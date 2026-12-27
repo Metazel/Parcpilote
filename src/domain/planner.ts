@@ -247,7 +247,19 @@ export function singleRiderAllowed(profile: GroupProfile): boolean {
 
 /** Members riding on their own because the Carte Facilité party is full (children stay with the holder). */
 export function othersCount(profile: GroupProfile): number {
-  return profile.easyAccess ? Math.max(0, profile.size - EASY_ACCESS_MAX_PARTY) : 0;
+  return profile.easyAccess || profile.priorityCard ? Math.max(0, profile.size - EASY_ACCESS_MAX_PARTY) : 0;
+}
+
+/**
+ * Carte de Priorité: estimated wait through the dedicated entrance — the Premier Access queue on
+ * rides that have one, otherwise the exit or an alternative entrance. Priority, not immediate;
+ * never longer than the standby queue.
+ */
+export const PRIORITY_PA_WAIT_MIN = 10;
+export const PRIORITY_DIRECT_WAIT_MIN = 5;
+
+export function priorityWait(ride: Attraction, standby: number): number {
+  return Math.min(standby, ride.premierAccess ? PRIORITY_PA_WAIT_MIN : PRIORITY_DIRECT_WAIT_MIN);
 }
 
 function anchorDeadline(a: Anchor): number {
@@ -366,8 +378,13 @@ class Simulator {
     return result;
   }
 
-  /** Queue and wait for the group (or the card party) in the regular queues. */
+  /** Queue and wait for the group (or the card party): the Carte de Priorité entrance, else the regular queues. */
   rideWait(ride: Attraction, arrive: number): { wait: number; queue: QueueKind } {
+    if (this.input.profile.priorityCard) {
+      const standby = this.standbyWait(ride, arrive);
+      const wait = priorityWait(ride, standby);
+      return wait < standby ? { wait, queue: 'priority' } : { wait: standby, queue: 'standby' };
+    }
     return this.bestQueue(ride, arrive, this.srMain, this.waitCache);
   }
 

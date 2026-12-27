@@ -36,6 +36,7 @@ export const QUEUE_LABEL: Readonly<Record<QueueKind, string>> = {
   single: 'file Single Rider',
   premier: 'file Premier Access',
   easy: 'entrée Premier Access avec la Carte Facilité',
+  priority: 'entrée prioritaire (Carte de Priorité)',
 };
 
 export const REASON_LABEL: Readonly<Record<UnplannedReason, string>> = {

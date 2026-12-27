@@ -62,6 +62,8 @@ export function advisePremierAccess(input: PaAdviceInput): PaAdvice | null {
   const budget = remainingBudgetCents(input.profile, input.paBookings);
   if (budget <= 0) return null;
   const booked = new Set(input.paBookings.map((b) => b.attractionId));
+  // The Carte de Priorité already gives a dedicated entrance: buying a Premier Access is pointless.
+  if (input.profile.priorityCard) return null;
   let best: (PaAdvice & { value: number }) | null = null;
   // Waiting for a show (being well placed takes time): a return window starting as it ends
   // turns that wait into time saved on the next ride.
