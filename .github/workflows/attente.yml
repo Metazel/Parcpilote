@@ -6,8 +6,14 @@
 # semaines récentes comptent plus (demi-vie de 4 semaines). Aucun relevé n'est conservé : seul le
 # modèle l'est, dans le cache du workflow.
 #
-#   record  : lit les attentes et met le modèle à jour (lecture seule, aucun droit d'écriture)
-#   propose : le lundi, contrôle le modèle arrondi et le pousse sur une branche attente-AAAA-MM-JJ
+#   record  : lit les attentes toutes les 15 minutes pendant 5 h 30 et met le modèle à jour
+#             (lecture seule, aucun droit d'écriture). GitHub lance les tâches planifiées en retard
+#             et en saute beaucoup (3 à 4 lancements par jour constatés du 14 au 27/12, au lieu
+#             d'un toutes les 15 minutes) : chaque lancement relève donc pendant des heures, et les
+#             lancements suivants attendent leur tour (concurrence), ce qui enchaîne les relevés.
+#   publish : le dimanche soir (ou à la demande), écrit le modèle arrondi depuis le dernier état
+#             gardé, sans relevé, dans son propre groupe pour ne pas attendre la fin d'un relevé
+#   propose : contrôle le modèle arrondi et le pousse sur une branche attente-AAAA-MM-JJ
 #
 # La branche n'est jamais fusionnée ici : la maintenance du lundi ouvre la PR, qui passe les
 # contrôles « Vérifier », « Construire » et « Recette navigateur », puis la fusionne si elle ne
@@ -22,43 +28,40 @@ name: Historique des attentes
 
 on:
   schedule:
-    # Relevé toutes les 15 minutes, de 7 h à minuit environ (heure de Paris).
-    - cron: "*/15 6-22 * * *"
-    # Publication hebdomadaire du modèle, le lundi vers 4 h 37 (avant la maintenance du lundi).
-    - cron: "37 3 * * 1"
+    # Lancements de relevé (chacun relève 5 h 30) : de 6 h à 22 h UTC, toutes les 30 minutes ; un
+    # lancement qui arrive pendant un relevé attend son tour, les autres sont abandonnés par GitHub.
+    - cron: "11,41 6-21 * * *"
+    # Publication hebdomadaire du modèle, le dimanche vers 18 h 37 (heure de Paris), longtemps avant
+    # la maintenance du lundi 10 h 47 même avec plusieurs heures de retard.
+    - cron: "37 17 * * 0"
   workflow_dispatch:
     inputs:
       publier:
-        description: Publier le modèle arrondi (branche attente-AAAA-MM-JJ)
+        description: Publier le modèle arrondi (branche attente-AAAA-MM-JJ), sans relevé
         type: boolean
         default: false
 
 permissions: {}
 
+# Relevé et publication dans des groupes distincts : la publication n'attend pas la fin d'un relevé
+# (et un lancement de relevé en attente ne la remplace jamais).
 concurrency:
-  group: attente
+  group: attente-${{ (github.event.schedule == '37 17 * * 0' || inputs.publier) && 'publier' || 'relever' }}
   cancel-in-progress: false
 
 jobs:
   record:
     name: Relever
+    if: github.event.schedule != '37 17 * * 0' && !inputs.publier
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 330 minutes de relevés, plus l'installation et la sauvegarde ; GitHub arrête un job à 360.
+    timeout-minutes: 350
     permissions:
       contents: read
-    outputs:
-      publier: ${{ steps.mode.outputs.publier }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Publier cette fois ?
-        id: mode
-        env:
-          SCHEDULE: ${{ github.event.schedule }}
-          INPUT: ${{ inputs.publier }}
-        run: |
-          if [ "$SCHEDULE" = "37 3 * * 1" ] || [ "$INPUT" = "true" ]; then echo "publier=true" >> "$GITHUB_OUTPUT"; else echo "publier=false" >> "$GITHUB_OUTPUT"; fi
       - name: Reprendre le modèle
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -70,19 +73,40 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Relever les attentes
-        env:
-          PUBLIER: ${{ steps.mode.outputs.publier }}
-        run: |
-          if [ "$PUBLIER" = "true" ]; then npm run attente -- --publier; else npm run attente; fi
+      - name: Relever les attentes (toutes les 15 minutes pendant 5 h 30)
+        run: npm run attente -- --boucle 330
       - name: Garder le modèle
         if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .historique
           key: attente-${{ github.run_id }}
-      - if: steps.mode.outputs.publier == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+
+  publish:
+    name: Préparer la publication
+    if: github.event.schedule == '37 17 * * 0' || inputs.publier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reprendre le dernier modèle gardé
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .historique
+          key: attente-publier-${{ github.run_id }}
+          restore-keys: attente-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Écrire le modèle arrondi (sans relevé)
+        run: npm run attente -- --publier
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: attente
           path: static/attente/*.json
@@ -91,8 +115,7 @@ jobs:
 
   propose:
     name: Proposer
-    needs: record
-    if: needs.record.outputs.publier == 'true'
+    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

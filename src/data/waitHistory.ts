@@ -64,3 +64,39 @@ export async function recordWaits(opts: RecordOptions): Promise<RecordResult[]> 
   }
   return out;
 }
+
+/**
+ * Publication without a reading (weekly run, while a reading loop may hold the cache): the
+ * rounded model of every live park from its learning state, or the model already served.
+ */
+export function publishWaits(opts: Pick<RecordOptions, 'now' | 'readState' | 'readPublished' | 'log'> & { readonly writePublished: (dest: string, json: string) => void }): number {
+  let count = 0;
+  for (const def of DESTINATIONS.filter((d) => d.live)) {
+    const state = parseState(opts.readState(def.id), def.id);
+    if (!state) {
+      opts.log(`${def.id} : aucun relevé, modèle inchangé`);
+      continue;
+    }
+    opts.writePublished(def.id, JSON.stringify(publish(state)));
+    count++;
+  }
+  return count;
+}
+
+/** Reading window, in UTC hours: parks open from about 9 h to 23 h (Paris). */
+export const READ_FROM_UTC_H = 6;
+export const READ_UNTIL_UTC_H = 23;
+export const READ_EVERY_MS = 15 * 60_000;
+
+/**
+ * When the next reading of a loop should happen: now if inside the window, else the next
+ * opening of the window; null when that is past the end of the loop.
+ */
+export function nextReadingAt(now: number, deadline: number): number | null {
+  const d = new Date(now);
+  const h = d.getUTCHours();
+  let at = now;
+  if (h < READ_FROM_UTC_H) at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), READ_FROM_UTC_H);
+  else if (h >= READ_UNTIL_UTC_H) at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, READ_FROM_UTC_H);
+  return at < deadline ? at : null;
+}
