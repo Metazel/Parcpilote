@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { recordWaits } from '../src/data/waitHistory';
+import { READ_EVERY_MS, READ_FROM_UTC_H, nextReadingAt, publishWaits, recordWaits } from '../src/data/waitHistory';
 import { WAIT_MODEL_PREFIX, fetchWaitModel } from '../src/data/attente';
 import type { FetchFn } from '../src/data/themeparks';
 import { AppStore } from '../src/state/store';
@@ -303,5 +303,36 @@ describe('relevé des attentes and notes on the phone', () => {
     const store = new AppStore({ storage, fetchFn: null, realNow: () => at(10) });
     stores.push(store);
     expect(store.getState().persisted.notes).toEqual({ dlp: { 'dlp-peter-pan': 'ok' } });
+  });
+});
+
+describe('relevé des attentes: long runs (GitHub starts scheduled runs late and skips most)', () => {
+  const deadline = (from: number, min: number) => from + min * MINUTE;
+
+  it('reads now inside the window, waits for its opening outside, stops past the end', () => {
+    const noon = Date.UTC(2026, 11, 28, 12, 0);
+    expect(nextReadingAt(noon, deadline(noon, 330))).toBe(noon);
+    const early = Date.UTC(2026, 11, 28, 4, 0);
+    expect(nextReadingAt(early, deadline(early, 330))).toBe(Date.UTC(2026, 11, 28, READ_FROM_UTC_H));
+    // Started at night: the window opens after the end of the run.
+    const night = Date.UTC(2026, 11, 28, 23, 30);
+    expect(nextReadingAt(night, deadline(night, 330))).toBeNull();
+    const late = Date.UTC(2026, 11, 28, 1, 0);
+    expect(nextReadingAt(late, deadline(late, 330))).toBe(Date.UTC(2026, 11, 28, READ_FROM_UTC_H));
+    expect(READ_EVERY_MS).toBe(15 * MINUTE);
+  });
+
+  it('publishes from the learning state alone, without a reading', () => {
+    const state = feedDays(SAT, 4, withLull);
+    const written = new Map<string, string>();
+    const count = publishWaits({
+      now: () => state.updatedAt + DAY,
+      readState: (d) => (d === 'dlp' ? JSON.stringify(state) : null),
+      readPublished: () => null,
+      writePublished: (d, j) => written.set(d, j),
+      log: () => undefined,
+    });
+    expect(count).toBe(1);
+    expect(JSON.parse(written.get('dlp')!)).toEqual(publish(state));
   });
 });
