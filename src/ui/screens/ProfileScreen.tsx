@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
+import { CHILD_HEIGHT_RANGE, CHILD_NAME_MAX, MAX_CHILDREN, childrenOf } from '../../domain/children';
 import { formatHM, parkWallTime } from '../../domain/time';
 import { EASY_ACCESS_MAX_PARTY, type GroupProfile, type MealMode, type MealPref, type MealSlot, type Pace, type ParkId } from '../../domain/types';
-import { DEFAULT_PROFILE, LEAVE_WINDOW, MEAL_WINDOWS, parseProfile } from '../../state/storage';
+import { DEFAULT_PROFILE, LEAVE_WINDOW, MAX_GROUP_SIZE, MEAL_WINDOWS, parseProfile } from '../../state/storage';
 import { useAppState, useStore } from '../context';
 import { DESTINATIONS, type DestinationDef } from '../../data/destinations';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL } from '../format';
@@ -19,7 +20,8 @@ const PACES: ReadonlyArray<{ value: Pace; label: string }> = [
 interface Draft {
   size: string;
   hasChild: boolean;
-  height: string;
+  /** One line per child: optional first name, height in cm. */
+  children: ChildDraft[];
   singleRiderOk: boolean;
   budget: string;
   pace: Pace;
@@ -30,7 +32,6 @@ interface Draft {
   easyAccess: boolean;
   /** « Escapade des grands »: some can leave the group for rides the little ones cannot do. */
   escape: boolean;
-  bigHeight: string;
   /** Leaving time, "HH:MM", empty: until closing. */
   leaveAt: string;
   showArrival: GroupProfile['showArrival'];
@@ -45,6 +46,11 @@ function othersOf(d: Draft): number {
 /** Single Rider is offered to the whole group without child, or to the members outside the card party. */
 function singleRiderOffered(d: Draft): boolean {
   return !d.hasChild || othersOf(d) > 0;
+}
+
+interface ChildDraft {
+  name: string;
+  height: string;
 }
 
 interface MealDraft {
@@ -65,21 +71,25 @@ const minutesOf = (v: string) => {
   return t ? Number(t[1]) * 60 + Number(t[2]) : NaN;
 };
 
-type DraftField = 'size' | 'height' | 'bigHeight' | 'budget' | 'lunchAt' | 'dinnerAt' | 'leaveAt';
+type DraftField = 'size' | `child${number}` | 'budget' | 'lunchAt' | 'dinnerAt' | 'leaveAt';
 interface FieldProblem {
   readonly field: DraftField;
   readonly text: string;
 }
-const FIELD_IDS: Readonly<Record<DraftField, string>> = { size: 'size', height: 'height', bigHeight: 'big-height', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at', leaveAt: 'leave-at' };
+const FIELD_IDS: Readonly<Record<'size' | 'budget' | 'lunchAt' | 'dinnerAt' | 'leaveAt', string>> = { size: 'size', budget: 'budget', lunchAt: 'lunch-at', dinnerAt: 'dinner-at', leaveAt: 'leave-at' };
+const fieldId = (f: DraftField): string => (f.startsWith('child') ? `child-height-${f.slice(5)}` : FIELD_IDS[f as keyof typeof FIELD_IDS]);
 
 /** Field-level checks, each with a message that says how to fix the value. */
 function validateDraft(d: Draft): FieldProblem[] {
   const out: FieldProblem[] = [];
   const intIn = (v: string, lo: number, hi: number) => v.trim() !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi;
-  if (!intIn(d.size, 1, 20)) out.push({ field: 'size', text: 'Indiquez un nombre entier de 1 à 20 personnes.' });
-  if (d.hasChild && !intIn(d.height, 60, 220)) out.push({ field: 'height', text: 'Indiquez une taille en centimètres, entre 60 et 220.' });
-  if (d.hasChild && d.escape && (!intIn(d.bigHeight, 60, 220) || Number(d.bigHeight) <= Number(d.height)))
-    out.push({ field: 'bigHeight', text: 'Indiquez une taille en centimètres, plus grande que celle du plus petit.' });
+  if (!intIn(d.size, 1, MAX_GROUP_SIZE)) out.push({ field: 'size', text: `Indiquez un nombre entier de 1 à ${MAX_GROUP_SIZE} personnes.` });
+  if (d.hasChild) {
+    d.children.forEach((c, i) => {
+      if (!intIn(c.height, CHILD_HEIGHT_RANGE[0], CHILD_HEIGHT_RANGE[1])) out.push({ field: `child${i}`, text: `Indiquez une taille en centimètres, entre ${CHILD_HEIGHT_RANGE[0]} et ${CHILD_HEIGHT_RANGE[1]}.` });
+    });
+    if (intIn(d.size, 1, MAX_GROUP_SIZE) && d.children.length > Number(d.size)) out.push({ field: 'size', text: `Le groupe compte ${d.children.length} enfants : indiquez au moins ${d.children.length} personnes.` });
+  }
   const budget = Number(d.budget);
   if (d.budget.trim() === '' || !Number.isFinite(budget) || budget < 0 || budget > 1000) out.push({ field: 'budget', text: 'Indiquez un montant entre 0 et 1000 €.' });
   for (const slot of ['lunch', 'dinner'] as const) {
@@ -232,8 +242,8 @@ function withStyleSettings(d: Draft, st: StyleSettings): Draft {
 function toDraft(p: GroupProfile): Draft {
   return {
     size: String(p.size),
-    hasChild: p.smallestHeightCm !== null,
-    height: p.smallestHeightCm === null ? '' : String(p.smallestHeightCm),
+    hasChild: childrenOf(p).length > 0,
+    children: childrenOf(p).length > 0 ? childrenOf(p).map((c) => ({ name: c.name ?? '', height: String(c.heightCm) })) : [{ name: '', height: '' }],
     singleRiderOk: p.singleRiderOk,
     budget: String(p.paBudgetEur),
     pace: p.pace,
@@ -242,8 +252,7 @@ function toDraft(p: GroupProfile): Draft {
     startPark: p.startPark,
     emhAccess: p.emhAccess,
     easyAccess: p.easyAccess,
-    escape: p.bigHeightCm !== null,
-    bigHeight: p.bigHeightCm === null ? '' : String(p.bigHeightCm),
+    escape: p.escape,
     leaveAt: p.leaveAtMin === null ? '' : hhmm(p.leaveAtMin),
     showArrival: p.showArrival,
   };
@@ -253,7 +262,7 @@ function fromDraft(d: Draft): GroupProfile | null {
   const toNum = (s: string) => (s.trim() === '' ? NaN : Number(s));
   return parseProfile({
     size: toNum(d.size),
-    smallestHeightCm: d.hasChild ? toNum(d.height) : null,
+    children: d.hasChild ? d.children.map((c) => ({ name: c.name, heightCm: toNum(c.height) })) : [],
     singleRiderOk: singleRiderOffered(d) ? d.singleRiderOk : false,
     paBudgetEur: toNum(d.budget),
     pace: d.pace,
@@ -263,7 +272,7 @@ function fromDraft(d: Draft): GroupProfile | null {
     startPark: d.startPark,
     emhAccess: d.emhAccess,
     easyAccess: d.easyAccess,
-    bigHeightCm: d.hasChild && d.escape ? toNum(d.bigHeight) : null,
+    escape: d.hasChild && d.escape,
     leaveAtMin: d.leaveAt.trim() === '' ? null : minutesOf(d.leaveAt),
     showArrival: d.showArrival,
   });
@@ -450,6 +459,21 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
   };
 
   const errorOf = (field: DraftField) => errors.find((x) => x.field === field)?.text ?? null;
+  const setChild = (i: number, patch: Partial<ChildDraft>) => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, children: d.children.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
+  };
+  const addChild = () => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, children: [...d.children, { name: '', height: '' }].slice(0, MAX_CHILDREN) }));
+    // The new child's first field, for keyboard and screen reader users.
+    requestAnimationFrame(() => document.getElementById(`child-name-${draft.children.length}`)?.focus());
+  };
+  const removeChild = (i: number) => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, children: d.children.filter((_, j) => j !== i) }));
+    requestAnimationFrame(() => document.getElementById(`child-name-${Math.max(0, i - 1)}`)?.focus());
+  };
 
   const submit = (e: Event) => {
     e.preventDefault();
@@ -465,7 +489,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
       const list: FieldProblem[] = found.length > 0 ? found : [{ field: 'size', text: 'Vérifiez les valeurs saisies.' }];
       setErrors(list);
       // Focus the first field to correct (RGAA 11.10).
-      document.getElementById(FIELD_IDS[list[0]!.field])?.focus();
+      document.getElementById(fieldId(list[0]!.field))?.focus();
       return;
     }
     setErrors([]);
@@ -482,7 +506,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
       <PrepareVisit
         go={onboarding ? null : go}
         hooks={{
-          smallestHeightCm: draft.hasChild && Number(draft.height) > 0 ? Number(draft.height) : null,
+          smallestHeightCm: draftSmallest(draft),
           onSettings: (st) => {
             setSaved(false);
             setDraft((d) => withStyleSettings(d, st));
@@ -505,7 +529,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
               type="number"
               inputMode="numeric"
               min={1}
-              max={20}
+              max={MAX_GROUP_SIZE}
               value={draft.size}
               aria-invalid={errorOf('size') ? 'true' : undefined}
               aria-describedby={errorOf('size') ? 'size-error' : undefined}
@@ -516,53 +540,72 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
 
           <label class="toggle">
             <input type="checkbox" checked={draft.hasChild} onChange={(e) => set('hasChild', (e.target as HTMLInputElement).checked)} />
-            <span>Il y a un enfant dans le groupe</span>
+            <span>Il y a des enfants dans le groupe</span>
           </label>
           {draft.hasChild && (
-            <div class="field field-nested">
-              <label for="height">Taille du plus petit (cm)</label>
-              <input
-                id="height"
-                type="number"
-                inputMode="numeric"
-                min={60}
-                max={220}
-                value={draft.height}
-                aria-invalid={errorOf('height') ? 'true' : undefined}
-                aria-describedby={errorOf('height') ? 'height-error height-hint' : 'height-hint'}
-                onInput={(e) => set('height', (e.target as HTMLInputElement).value)}
-              />
-              <span class="hint" id="height-hint">
-                Sert à écarter les attractions interdites sous une certaine taille.
-              </span>
-              <FieldError id="height-error" text={errorOf('height')} />
+            <div class="field-nested children-fields">
+              <p class="hint" id="children-hint">
+                La taille de chacun sert à savoir qui peut faire quelle attraction ; le plan du groupe suit le plus petit. Le prénom est facultatif et reste sur ce téléphone.
+              </p>
+              {draft.children.map((c, i) => (
+                <fieldset key={i} class="child-fields">
+                  <legend>{c.name.trim() || `Enfant ${i + 1}`}</legend>
+                  <div class="row">
+                    <div class="field">
+                      <label for={`child-name-${i}`}>
+                        Prénom<span class="visually-hidden"> de l’enfant {i + 1} (facultatif)</span>
+                      </label>
+                      <input
+                        id={`child-name-${i}`}
+                        type="text"
+                        autoComplete="off"
+                        maxLength={CHILD_NAME_MAX}
+                        value={c.name}
+                        onInput={(e) => setChild(i, { name: (e.target as HTMLInputElement).value })}
+                      />
+                    </div>
+                    <div class="field">
+                      <label for={`child-height-${i}`}>
+                        Taille<span class="visually-hidden"> de l’enfant {i + 1}</span> (cm)
+                      </label>
+                      <input
+                        id={`child-height-${i}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={CHILD_HEIGHT_RANGE[0]}
+                        max={CHILD_HEIGHT_RANGE[1]}
+                        value={c.height}
+                        aria-invalid={errorOf(`child${i}`) ? 'true' : undefined}
+                        aria-describedby={errorOf(`child${i}`) ? `child-height-${i}-error children-hint` : 'children-hint'}
+                        onInput={(e) => setChild(i, { height: (e.target as HTMLInputElement).value })}
+                      />
+                      <FieldError id={`child-height-${i}-error`} text={errorOf(`child${i}`)} />
+                    </div>
+                  </div>
+                  {draft.children.length > 1 && (
+                    <button type="button" class="btn btn-quiet btn-small" onClick={() => removeChild(i)}>
+                      Retirer<span class="visually-hidden"> {c.name.trim() || `l’enfant ${i + 1}`}</span>
+                    </button>
+                  )}
+                </fieldset>
+              ))}
+              {draft.children.length < MAX_CHILDREN && (
+                <button type="button" class="btn btn-small" onClick={addChild}>
+                  Ajouter un enfant
+                </button>
+              )}
             </div>
           )}
           {draft.hasChild && (
             <label class="toggle field-nested">
-              <input type="checkbox" checked={draft.escape} onChange={(e) => set('escape', (e.target as HTMLInputElement).checked)} />
-              <span>Des plus grands peuvent faire certaines attractions sans les petits, puis nous rejoindre</span>
+              <input type="checkbox" checked={draft.escape} aria-describedby="escape-hint" onChange={(e) => set('escape', (e.target as HTMLInputElement).checked)} />
+              <span>Des plus grands (adultes ou enfants) peuvent faire certaines attractions sans les petits, puis nous rejoindre</span>
             </label>
           )}
-          {draft.hasChild && draft.escape && (
-            <div class="field field-nested">
-              <label for="big-height">Taille du plus petit de ces grands (cm)</label>
-              <input
-                id="big-height"
-                type="number"
-                inputMode="numeric"
-                min={60}
-                max={220}
-                value={draft.bigHeight}
-                aria-invalid={errorOf('bigHeight') ? 'true' : undefined}
-                aria-describedby={errorOf('bigHeight') ? 'big-height-error big-height-hint' : 'big-height-hint'}
-                onInput={(e) => set('bigHeight', (e.target as HTMLInputElement).value)}
-              />
-              <span class="hint" id="big-height-hint">
-                Leurs attractions apparaissent dans « Escapade des grands » (écran Maintenant), avec l’heure de retour et le lieu de rendez-vous.
-              </span>
-              <FieldError id="big-height-error" text={errorOf('bigHeight')} />
-            </div>
+          {draft.hasChild && (
+            <p class="hint field-nested" id="escape-hint">
+              Dans Maintenant, « Escapade des grands » : vous choisissez qui part, l’application propose les attractions possibles, l’heure de retour et le lieu de rendez-vous.
+            </p>
           )}
         </section>
 
@@ -785,4 +828,11 @@ function Reminders() {
       </p>
     </section>
   );
+}
+
+/** Smallest valid height typed so far (for the profile previews), or null. */
+function draftSmallest(d: Draft): number | null {
+  if (!d.hasChild) return null;
+  const hs = d.children.map((c) => Number(c.height)).filter((h) => Number.isInteger(h) && h >= CHILD_HEIGHT_RANGE[0] && h <= CHILD_HEIGHT_RANGE[1]);
+  return hs.length === 0 ? null : Math.min(...hs);
 }

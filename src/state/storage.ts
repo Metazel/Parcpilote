@@ -1,4 +1,5 @@
 import { MAX_GROUPS, cleanGroupName, parseStoredMeeting, parseStoredStatus, type GroupStatus, type Meeting } from '../data/groups';
+import { CHILD_HEIGHT_RANGE, type Child, MAX_CHILDREN, cleanChildName, smallestOf } from '../domain/children';
 import { parkDateKey } from '../domain/time';
 import type {
   EasyAccessReservation,
@@ -101,6 +102,10 @@ export interface Escape {
   readonly offAt: number;
   /** Rides done before the current one during the same escapade (chained). */
   readonly before: ReadonlyArray<{ readonly id: string; readonly name: string; readonly waitMin: number }>;
+  /** Who went, in words (« Tom et Léa », « les adultes »); null before v0.30: « les grands ». */
+  readonly who: string | null;
+  /** Height of the smallest child who went (chained rides must accept them); null: adults only. */
+  readonly limitCm: number | null;
 }
 
 /** Most rides chained in one escapade. */
@@ -274,8 +279,12 @@ export interface FreeVisit {
 /** Most free visits kept, all parks together. */
 export const MAX_FREE_VISITS = 200;
 
+/** Largest group: two groups merged (« Finir la visite ensemble ») can reach it. */
+export const MAX_GROUP_SIZE = 30;
+
 export const DEFAULT_PROFILE: GroupProfile = {
   size: 4,
+  children: [],
   smallestHeightCm: null,
   singleRiderOk: false,
   paBudgetEur: 0,
@@ -286,7 +295,7 @@ export const DEFAULT_PROFILE: GroupProfile = {
   startPark: 'dlp',
   emhAccess: false,
   easyAccess: false,
-  bigHeightCm: null,
+  escape: false,
   leaveAtMin: null,
   showArrival: 'advised',
 };
@@ -340,8 +349,13 @@ export const LEAVE_WINDOW: readonly [number, number] = [10 * 60, 23 * 60 + 59];
 
 export function parseProfile(v: unknown): GroupProfile | null {
   if (!isRecord(v) || !isRecord(v.lunch)) return null;
-  const size = int(v.size, 1, 20);
-  const smallest = v.smallestHeightCm === null ? null : int(v.smallestHeightCm, 60, 220);
+  const size = int(v.size, 1, MAX_GROUP_SIZE);
+  const oldSmallest = v.smallestHeightCm === null || v.smallestHeightCm === undefined ? null : int(v.smallestHeightCm, 60, 220);
+  if (v.smallestHeightCm !== null && v.smallestHeightCm !== undefined && oldSmallest === null) return null;
+  // Absent before v0.30: the smallest child only.
+  const children = v.children === undefined ? (oldSmallest === null ? [] : [{ name: null, heightCm: oldSmallest }]) : parseChildren(v.children);
+  if (!children) return null;
+  const smallest = smallestOf(children);
   const singleRiderOk = bool(v.singleRiderOk);
   const paBudgetEur = num(v.paBudgetEur, 0, 1000);
   const pace = oneOf(v.pace, ['slow', 'normal', 'fast'] as const satisfies readonly Pace[]);
@@ -355,17 +369,31 @@ export function parseProfile(v: unknown): GroupProfile | null {
   // Absent before v0.3: no Carte Facilité.
   const easyAccess = v.easyAccess === undefined ? false : bool(v.easyAccess);
   if (emhAccess === null || easyAccess === null) return null;
-  if (size === null || (v.smallestHeightCm !== null && smallest === null) || singleRiderOk === null || paBudgetEur === null) return null;
+  if (size === null || children.length > size || singleRiderOk === null || paBudgetEur === null) return null;
   if (!pace || stroller === null || !lunch || !dinner || !startPark) return null;
-  // Absent before v0.17: no escapade. Only meaningful above the smallest member's height.
-  const big = v.bigHeightCm === undefined || v.bigHeightCm === null ? null : int(v.bigHeightCm, 60, 220);
-  const bigHeightCm = big !== null && smallest !== null && big > smallest ? big : null;
+  // Before v0.30, a height « des grands » (absent before v0.17: no escapade). Only with a child.
+  const escape = children.length > 0 && (v.escape === undefined ? typeof v.bigHeightCm === 'number' && smallest !== null && v.bigHeightCm > smallest : v.escape === true);
+  if (v.escape !== undefined && typeof v.escape !== 'boolean') return null;
   // Absent before v0.22: until closing, and the park's advice before a show.
   const leaveAtMin = v.leaveAtMin === undefined || v.leaveAtMin === null ? null : int(v.leaveAtMin, LEAVE_WINDOW[0], LEAVE_WINDOW[1]);
   if (leaveAtMin === null && v.leaveAtMin !== undefined && v.leaveAtMin !== null) return null;
   const showArrival = v.showArrival === undefined ? 'advised' : oneOf(v.showArrival, ['advised', 'just'] as const);
   if (!showArrival) return null;
-  return { size, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, bigHeightCm, leaveAtMin, showArrival };
+  return { size, children, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, escape, leaveAtMin, showArrival };
+}
+
+/** Children as stored: a height in range each, a cleaned first name or null; at most 8. */
+function parseChildren(v: unknown): Child[] | null {
+  if (!Array.isArray(v) || v.length > MAX_CHILDREN) return null;
+  const out: Child[] = [];
+  for (const c of v) {
+    if (!isRecord(c)) return null;
+    const heightCm = int(c.heightCm, CHILD_HEIGHT_RANGE[0], CHILD_HEIGHT_RANGE[1]);
+    if (heightCm === null) return null;
+    if (c.name !== null && c.name !== undefined && typeof c.name !== 'string') return null;
+    out.push({ name: cleanChildName(c.name), heightCm });
+  }
+  return out;
 }
 
 function parseIdList(v: unknown, max = 300): string[] {
@@ -759,7 +787,11 @@ function parseEscape(v: unknown): Escape | null {
     before.push({ id, name: n, waitMin: w });
   }
   if (v.before !== undefined && !Array.isArray(v.before)) return null;
-  return { rideId, name, since, returnAt, meet, waitMin, walkMin, offAt, before };
+  // Absent before v0.30: « les grands », no height limit kept.
+  const who = v.who === undefined || v.who === null ? null : str(v.who, 120);
+  const limitCm = v.limitCm === undefined || v.limitCm === null ? null : int(v.limitCm, 60, 220);
+  if ((v.who !== undefined && v.who !== null && who === null) || (v.limitCm !== undefined && v.limitCm !== null && limitCm === null)) return null;
+  return { rideId, name, since, returnAt, meet, waitMin, walkMin, offAt, before, who, limitCm };
 }
 
 function parseLog(v: unknown): LogEntry[] {

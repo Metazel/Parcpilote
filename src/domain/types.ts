@@ -1,3 +1,4 @@
+import type { Child } from './children';
 /** Domain model shared by the planner, the data adapters and the UI. All instants are epoch ms. */
 
 /** A park within the visited destination ('dlp', 'daw', or an id from the live feed). */
@@ -137,7 +138,9 @@ export type Pace = 'slow' | 'normal' | 'fast';
 
 export interface GroupProfile {
   readonly size: number;
-  /** Height of the smallest member in cm; null when the group is adults only. */
+  /** The children of the group (height, optional first name); empty when adults only. */
+  readonly children: readonly Child[];
+  /** Height of the smallest child in cm (kept equal to the smallest of `children`); null when adults only. */
   readonly smallestHeightCm: number | null;
   readonly singleRiderOk: boolean;
   /** Premier Access budget per person for the day, in euros. */
@@ -157,10 +160,10 @@ export interface GroupProfile {
    */
   readonly easyAccess: boolean;
   /**
-   * « Escapade des grands »: height of the smallest of the members who can leave the group for
-   * a ride the little ones cannot do, then rejoin it; null when nobody does.
+   * « Escapade des grands »: some (adults, taller children) can leave the group for a ride the
+   * smallest cannot do, then rejoin it. Who goes is chosen each time.
    */
-  readonly bigHeightCm: number | null;
+  readonly escape: boolean;
   /** Time the group leaves the park (minutes after midnight); null: until closing. */
   readonly leaveAtMin: number | null;
   /** Arrival before a show: the park's advice (good seats) or just in time (10 min). */

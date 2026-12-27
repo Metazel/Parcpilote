@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { childLabel, childrenOf, escapeCandidates, escapeLimit } from '../../domain/children';
 import { LiveCredit } from '../components/RideInsights';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../../domain/time';
 import type { PlanStep } from '../../domain/types';
@@ -780,8 +781,12 @@ function EscapePanel() {
   const { persisted, plan, catalog, now } = useAppState();
   const [open, setOpen] = useState(false);
   const profile = persisted.profile;
+  const children = profile ? childrenOf(profile) : [];
+  const candidates = escapeCandidates(children);
+  const [going, setGoing] = useState<readonly number[] | null>(null);
+  const chosen = (going ?? candidates).filter((i) => candidates.includes(i));
   const escape = persisted.day.escape;
-  if (!profile || profile.bigHeightCm === null || profile.smallestHeightCm === null) return null;
+  if (!profile?.escape || profile.smallestHeightCm === null) return null;
   if (escape) {
     const late = now > escape.returnAt;
     const done = new Set([escape.rideId, ...escape.before.map((b) => b.id)]);
@@ -789,6 +794,7 @@ function EscapePanel() {
     return (
       <section class="panel escape escape-on" aria-labelledby="escape-title">
         <h2 id="escape-title">Escapade des grands : {[...escape.before.map((b) => b.name), escape.name].join(', puis ')}</h2>
+        {escape.who && <p class="muted">{escape.who === 'les adultes' ? 'Des adultes sont partis.' : `${escape.who}, avec un adulte.`}</p>}
         <p>
           Retour prévu vers <strong class="num">{formatHM(escape.returnAt)}</strong>
           {escape.meet ? (
@@ -829,7 +835,8 @@ function EscapePanel() {
       </section>
     );
   }
-  const options = store.escapeOptions().slice(0, 5);
+  const options = store.escapeOptions(chosen).slice(0, 5);
+  const limit = escapeLimit(children, chosen);
   const first = plan?.steps.find((st) => st.kind === 'ride');
   const gentle = first ? catalog.get(first.targetId) : undefined;
   const goodMoment = first && gentle?.kind === 'ride' && gentle.intensity === 1 && first.waitMin >= 15;
@@ -837,9 +844,30 @@ function EscapePanel() {
     <section class="panel escape" aria-labelledby="escape-title">
       <h2 id="escape-title">Escapade des grands</h2>
       <p class="hint">
-        Ceux qui mesurent au moins {profile.bigHeightCm} cm peuvent faire une attraction interdite aux plus petits, pendant que le groupe continue, puis le rejoindre.
+        Des plus grands font une attraction interdite au plus petit, pendant que le groupe continue, puis le rejoignent.
         {goodMoment && ` Bon moment : la famille attend environ ${minutes(first.waitMin)} à ${first.name}.`}
       </p>
+      {candidates.length > 0 && (
+        <fieldset class="escape-who">
+          <legend>Qui part, avec un adulte ?</legend>
+          {candidates.map((i) => (
+            <label key={i} class="toggle">
+              <input
+                type="checkbox"
+                checked={chosen.includes(i)}
+                onChange={(e) => {
+                  const on = (e.target as HTMLInputElement).checked;
+                  setGoing(on ? [...chosen, i] : chosen.filter((j) => j !== i));
+                }}
+              />
+              <span>
+                {childLabel(children, i)} ({children[i]!.heightCm} cm)
+              </span>
+            </label>
+          ))}
+          <p class="hint">{chosen.length === 0 ? 'Aucun enfant coché : des adultes seulement.' : `Attractions dont la taille minimale ne dépasse pas ${limit} cm.`}</p>
+        </fieldset>
+      )}
       {!open ? (
         <button class="btn btn-small" type="button" aria-expanded="false" onClick={() => setOpen(true)}>
           Voir les attractions pour les grands
@@ -857,7 +885,7 @@ function EscapePanel() {
                   environ {minutes(o.totalMin)} aller-retour, dont {minutes(o.waitMin)} d’attente{o.wished ? ', dans la liste' : ''}
                 </span>
               </span>
-              <button class="btn btn-small" type="button" aria-label={`Ils y vont : ${o.ride.name}`} onClick={() => store.startEscape(o.ride.id)}>
+              <button class="btn btn-small" type="button" aria-label={`Ils y vont : ${o.ride.name}`} onClick={() => store.startEscape(o.ride.id, chosen)}>
                 Ils y vont
               </button>
             </li>

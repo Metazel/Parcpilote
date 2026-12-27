@@ -3635,3 +3635,43 @@ textarea {
   margin: 0;
   padding-left: 1.1rem;
 }
+
+/* Plusieurs enfants : une ligne par enfant (prénom, taille, retirer) */
+.child-fields {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+  gap: 0.25rem 0.75rem;
+  align-items: end;
+}
+.child-fields legend {
+  font-weight: 700;
+  padding: 0;
+}
+.child-fields .row {
+  display: contents;
+}
+.child-fields .field {
+  margin: 0;
+  min-width: 0;
+}
+.child-fields .field input {
+  width: 100%;
+}
+.child-fields > .btn {
+  margin-bottom: 0.15rem;
+}
+.children-fields > .btn {
+  margin-top: 0.75rem;
+}
+.escape-who {
+  border: 0;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.escape-who legend {
+  font-weight: 700;
+}
