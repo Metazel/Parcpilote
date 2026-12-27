@@ -68,7 +68,10 @@ export function MapView({ center, markers, lines, stops, me, selectedId, onSelec
     m.attributionControl.setPrefix(false);
     let loaded = 0;
     let failed = 0;
-    L.tileLayer(TILE_URL, {
+    // No tile is ever fetched ahead or kept for offline use (OpenStreetMap tile usage policy):
+    // offline, or when tiles keep failing, the park's own footways are drawn instead.
+    const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+    const tiles = L.tileLayer(TILE_URL, {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap<span class="visually-hidden"> (nouvelle fenêtre)</span></a>',
       referrerPolicy: 'strict-origin-when-cross-origin',
@@ -79,9 +82,20 @@ export function MapView({ center, markers, lines, stops, me, selectedId, onSelec
       })
       .on('tileerror', () => {
         failed++;
-        if (failed >= 3 && loaded === 0) setTilesFailed(true);
+        // Some tiles may come from the browser's cache (allowed for re-visits): the others fail.
+        if (offline() || (failed >= 3 && failed > loaded)) setTilesFailed(true);
       })
       .addTo(m);
+    const goneOffline = () => setTilesFailed(true);
+    const backOnline = () => {
+      loaded = 0;
+      failed = 0;
+      setTilesFailed(false);
+      tiles.redraw();
+    };
+    window.addEventListener('offline', goneOffline);
+    window.addEventListener('online', backOnline);
+    if (offline()) setTilesFailed(true);
     layers.current = {
       network: L.layerGroup().addTo(m),
       lines: L.layerGroup().addTo(m),
@@ -99,6 +113,8 @@ export function MapView({ center, markers, lines, stops, me, selectedId, onSelec
     expose();
     map.current = m;
     return () => {
+      window.removeEventListener('offline', goneOffline);
+      window.removeEventListener('online', backOnline);
       m.remove();
       map.current = null;
       layers.current = null;
@@ -110,7 +126,9 @@ export function MapView({ center, markers, lines, stops, me, selectedId, onSelec
     if (!g) return;
     g.clearLayers();
     if (!tilesFailed || !fallbackNetwork) return;
-    for (const [a, b] of fallbackNetwork()) L.polyline([ll(a), ll(b)], { className: 'map-footway', interactive: false }).addTo(g);
+    // One path for the whole network: thousands of separate lines are slow on a phone.
+    const segments = fallbackNetwork().map(([a, b]) => [ll(a), ll(b)]);
+    if (segments.length > 0) L.polyline(segments, { className: 'map-footway', interactive: false, smoothFactor: 1.5 }).addTo(g);
   }, [tilesFailed, fallbackNetwork]);
 
   useEffect(() => {

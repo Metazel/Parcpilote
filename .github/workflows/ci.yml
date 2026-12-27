@@ -2,7 +2,7 @@
 #
 #   verify  : types, lint, 338 tests unitaires, banc d'essai, audit npm
 #   build   : PWA (dist/) et fichier unique (dist-single/) ; prépare l'artefact Pages sur main
-#   e2e     : 79 scénarios Playwright (dont RGAA), captures en artefact
+#   e2e     : 80 scénarios Playwright (dont RGAA), captures en artefact
 #   deploy  : publication GitHub Pages (push ou lancement manuel sur main uniquement)
 #
 # Variable de dépôt utile (Settings > Secrets and variables > Actions > Variables) :
