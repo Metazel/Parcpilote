@@ -295,6 +295,7 @@ export const DEFAULT_PROFILE: GroupProfile = {
   startPark: 'dlp',
   emhAccess: false,
   easyAccess: false,
+  priorityCard: false,
   escape: false,
   leaveAtMin: null,
   showArrival: 'advised',
@@ -368,7 +369,9 @@ export function parseProfile(v: unknown): GroupProfile | null {
   const emhAccess = v.emhAccess === undefined ? false : bool(v.emhAccess);
   // Absent before v0.3: no Carte Facilité.
   const easyAccess = v.easyAccess === undefined ? false : bool(v.easyAccess);
-  if (emhAccess === null || easyAccess === null) return null;
+  // Absent before v0.31: no Carte de Priorité. One card per group: the Carte de Priorité wins.
+  const priorityCard = v.priorityCard === undefined ? false : bool(v.priorityCard);
+  if (emhAccess === null || easyAccess === null || priorityCard === null) return null;
   if (size === null || children.length > size || singleRiderOk === null || paBudgetEur === null) return null;
   if (!pace || stroller === null || !lunch || !dinner || !startPark) return null;
   // Before v0.30, a height « des grands » (absent before v0.17: no escapade). Only with a child.
@@ -379,7 +382,7 @@ export function parseProfile(v: unknown): GroupProfile | null {
   if (leaveAtMin === null && v.leaveAtMin !== undefined && v.leaveAtMin !== null) return null;
   const showArrival = v.showArrival === undefined ? 'advised' : oneOf(v.showArrival, ['advised', 'just'] as const);
   if (!showArrival) return null;
-  return { size, children, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess, escape, leaveAtMin, showArrival };
+  return { size, children, smallestHeightCm: smallest, singleRiderOk, paBudgetEur, pace, stroller, lunch, dinner, startPark, emhAccess, easyAccess: easyAccess && !priorityCard, priorityCard, escape, leaveAtMin, showArrival };
 }
 
 /** Children as stored: a height in range each, a cleaned first name or null; at most 8. */

@@ -21,7 +21,7 @@ import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Op
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
-import { HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, wantedRides } from '../domain/planner';
+import { HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, priorityWait, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkHours, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
@@ -1487,9 +1487,11 @@ export class AppStore {
       const walkMin = Math.round(this.walkMinutesTo(place));
       // Back in time for the fixed step: count the walk from the ride to it.
       const onward = until.position ? Math.round(walkMinutes(place, until.position, opts, this.network(), entrances)) : 0;
-      const totalMin = walkMin + live.standby + place.durationMin + onward;
+      // With the Carte de Priorité, the dedicated entrance (estimated).
+      const waitMin = profile.priorityCard ? priorityWait(place, live.standby) : live.standby;
+      const totalMin = walkMin + waitMin + place.durationMin + onward;
       if (totalMin > minutes) continue;
-      options.push({ ride: place, walkMin, waitMin: live.standby, totalMin, type: factsOf(place)?.type ?? null, again: (doneCounts.get(place.id) ?? 0) > 0 });
+      options.push({ ride: place, walkMin, waitMin, totalMin, type: factsOf(place)?.type ?? null, again: (doneCounts.get(place.id) ?? 0) > 0 });
     }
     options.sort((a, b) => a.waitMin + a.walkMin - (b.waitMin + b.walkMin));
     return { minutes, until: { kind: until.kind, name: until.name, at: until.at }, options };

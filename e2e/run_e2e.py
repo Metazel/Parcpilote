@@ -1675,8 +1675,14 @@ def run_a11y(browser: Browser) -> None:
 
 
 def run_easy(browser: Browser) -> None:
-    """Carte Facilité, group beyond the card party, repeated rides (group of 7 with a child)."""
+    """Carte Facilité, group beyond the card party, repeated rides (group of 7 with a child); Carte de Priorité."""
     axe = Path(os.environ.get("AXE_PATH", ROOT / "node_modules/axe-core/axe.min.js")).read_text()
+
+    def check_axe(page: Page, where: str) -> None:
+        page.add_script_tag(content=axe)
+        res = page.evaluate(AXE_RUN % "{ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }")
+        problems = [f"{v['id']} ({len(v['nodes'])}) {v['nodes'][0]['target']}" for v in res["violations"] if v["impact"] in ("serious", "critical", "moderate")]
+        assert not problems, f"{where} : " + " | ".join(problems)
     ctx, page, errors = new_page(browser, bypass_csp=True)
     state: dict[str, str] = {}
 
@@ -1758,6 +1764,35 @@ def run_easy(browser: Browser) -> None:
         s()
     console_errors = [e for e in errors if "Failed to load resource" not in e]
     results.append(("Aucune erreur JavaScript (Carte Facilité)", not console_errors, "; ".join(console_errors)[:300] or "ok"))
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    @scenario("Carte de Priorité : accès dédié dans le plan, Premier Access payant non conseillé (RGAA)")
+    def p1():
+        page.goto(URL)
+        page.get_by_label("Nombre de personnes").fill("3")
+        cards = page.get_by_role("group", name="Carte d’accès de Disneyland Paris")
+        expect(cards.get_by_label("Aucune")).to_be_checked()
+        page.get_by_label("Une personne a la Carte de Priorité (handicap)").check()
+        expect(page.locator("#priority-hint")).to_contain_text("accès dédié")
+        expect(page.get_by_label("Une personne a la Carte Facilité (ALD)")).not_to_be_checked()
+        page.get_by_label("Budget Premier Access par personne (€)").fill("30")
+        check_axe(page, "groupe : carte de priorité")
+        page.get_by_role("button", name="Commencer la visite").click()
+        expect(page.get_by_role("heading", name="Ma liste")).to_be_visible()
+        for ride in ["Big Thunder Mountain", "Peter Pan's Flight", "Star Wars Hyperspace Mountain"]:
+            set_priority(page, ride, "Incontournable")
+        tab(page, "Plan")
+        expect(page.locator(".stop-meta", has_text="entrée prioritaire (Carte de Priorité)").first).to_be_visible()
+        shot(page, "31-priorite-plan")
+        tab(page, "Maintenant")
+        expect(page.get_by_role("heading", name=re.compile("Premier Access conseillé"))).to_have_count(0)
+        tab(page, "Groupe")
+        expect(page.get_by_label("Une personne a la Carte de Priorité (handicap)")).to_be_checked()
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    p1()
     ctx.close()
 
 

@@ -35,7 +35,7 @@ function doneLabel(step: PlanStep): string {
   }
 }
 
-/** What the members outside the Carte Facilité party do. */
+/** What the members outside the card party (Carte Facilité or de Priorité: holder + 4) do. */
 function OthersNote({ step }: { step: PlanStep }) {
   const o = step.others;
   if (!o) return null;
@@ -218,7 +218,12 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
           {held && held.rideId === step.targetId ? `, à partir de ${formatHM(held.returnAt)}.` : '.'}
         </p>
       )}
-      {step.queue && step.queue !== 'standby' && step.queue !== 'easy' && (
+      {step.queue === 'priority' && (
+        <p class="queue-note">
+          Présentez la Carte de Priorité à l’entrée de l’attraction : accès dédié ou file Premier Access selon l’attraction, prioritaire mais pas toujours immédiat (attente estimée).
+        </p>
+      )}
+      {step.queue && step.queue !== 'standby' && step.queue !== 'easy' && step.queue !== 'priority' && (
         <p class="queue-note">
           Prenez la {QUEUE_LABEL[step.queue]}
           {step.queue === 'single' ? ' : vous serez séparés, retrouvez-vous à la sortie.' : '.'}
