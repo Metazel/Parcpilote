@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type Outcome, Sim } from './engine';
+import { FAMILY_DAYS, cardsReport } from './families';
 import { PANORAMA, panoramaReport } from './panorama';
 import { PROFILE_DAYS } from './profiles';
 import { report } from './report';
@@ -32,6 +33,16 @@ describe('banc d’essai : journées simulées', () => {
 
 describe('banc d’essai : profils de visite', () => {
   for (const make of PROFILE_DAYS) play(make);
+});
+
+const families: Outcome[] = [];
+
+describe('banc d’essai : enfants et cartes d’accès', () => {
+  for (const make of FAMILY_DAYS) play(make, families);
+  afterAll(() => {
+    const text = cardsReport(families);
+    if (text) writeFileSync(new URL('./rapports/0-cartes.md', import.meta.url), text);
+  });
 });
 
 describe('banc d’essai : panorama des parcs', () => {

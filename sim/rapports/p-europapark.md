@@ -58,6 +58,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Globe Theater (spectacle 16:30, arrivée 15:57) : 15:57 → 16:50, 4 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait London Bus. |
 | 17:14 | Étape | London Bus (attente 17 min (annoncé 20)) : 16:52 → 17:14, 2 min à pied. |
+| 17:14 | Appli | Alerte : London Bus ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE } from '../src/state/storage';
+import { MAX_REPEATS } from '../src/domain/planner';
 import { AppStore, FREE_TIME_MIN } from '../src/state/store';
 import { appLink, inviteText } from '../src/ui/sharePlan';
 import { duration } from '../src/ui/components/FreeTime';
@@ -56,6 +57,38 @@ describe('free time once the list is done', () => {
     expect(s.getState().plan!.steps[0]!.targetId).toBe(pick.ride.id);
     expect(s.freeTime()).toBeNull();
     if (pick.ride.id === 'dlp-buzz') expect(s.getState().persisted.repeats['dlp-buzz']).toBe(2);
+  });
+
+  it('never offers a ride already done as many times as a day allows (« On y va » could not add it)', async () => {
+    const clock = { t: at(14) };
+    const s = await demo(clock);
+    s.setWish('dlp-peter-pan', 'must');
+    for (let i = 0; i < MAX_REPEATS; i++) {
+      // Each time the list is done, « On y va » on Peter Pan again, then it is done.
+      if (i > 0) s.fillWith('dlp-peter-pan');
+      s.completeStep(s.getState().plan!.steps.find((x) => x.targetId === 'dlp-peter-pan')!);
+    }
+    expect(s.getState().persisted.day.done.filter((id) => id === 'dlp-peter-pan').length).toBe(MAX_REPEATS);
+    const free = s.freeTime()!;
+    expect(free.options.length).toBeGreaterThan(0);
+    expect(free.options.find((o) => o.ride.id === 'dlp-peter-pan')).toBeUndefined();
+    // Every option offered is planned by « On y va ».
+    const pick = free.options[0]!.ride.id;
+    s.fillWith(pick);
+    expect(s.getState().plan!.steps[0]!.targetId).toBe(pick);
+  });
+
+  it('says so when the ride asked for next no longer fits before closing', async () => {
+    const clock = { t: at(14) };
+    const s = await demo(clock);
+    s.setWish('dlp-peter-pan', 'must');
+    const close = s.getState().snapshot!.hours['dlp']!.close;
+    clock.t = close - 6 * 60_000;
+    await s.refresh();
+    s.fillWith('dlp-big-thunder');
+    expect(s.getState().plan!.steps.some((x) => x.targetId === 'dlp-big-thunder')).toBe(false);
+    expect(s.getState().alerts.some((a) => a.text === 'Big Thunder Mountain ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre.')).toBe(true);
+    expect(s.getState().forcedNextId).toBeNull();
   });
 
   it('ignores too little time and closed parks', async () => {

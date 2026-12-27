@@ -95,9 +95,16 @@ export class SyntheticDlp {
   }
 
   /** What the group really waits: posted wait give or take 20 %, as in real parks. */
-  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa'): number {
+  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa' | 'priority'): number {
     const posted = this.posted(id, t) ?? 0;
     if (queue === 'pa') return 10;
+    // Carte de Priorité: priority but not immediate. The Premier Access queue (busy at peak:
+    // 6 to 18 min), else the exit or an alternative entrance (2 to 10 min); never over standby.
+    if (queue === 'priority') {
+      const u = unit(`${this.params.seed}:priority:${id}:${Math.floor(t / (10 * MINUTE))}`);
+      const viaPa = this.catalog.get(id)?.kind === 'ride' && (this.catalog.get(id) as { premierAccess?: boolean }).premierAccess === true;
+      return Math.min(Math.max(2, posted), Math.round(viaPa ? 6 + 12 * u : 2 + 8 * u));
+    }
     const base = queue === 'single' ? posted * 0.45 : posted;
     return Math.max(2, Math.round(base * (0.8 + 0.4 * unit(`${this.params.seed}:truth:${id}:${Math.floor(t / (10 * MINUTE))}`))));
   }
