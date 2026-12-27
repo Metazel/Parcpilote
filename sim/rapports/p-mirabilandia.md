@@ -50,6 +50,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Nickelodeon Theater (spectacle 16:30, arrivée 16:13) : 16:13 → 16:50, 3 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait Bikini Bottom Express. |
 | 17:14 | Étape | Bikini Bottom Express (attente 17 min (annoncé 20)) : 16:52 → 17:14, 2 min à pied. |
+| 17:14 | Appli | Alerte : Bikini Bottom Express ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

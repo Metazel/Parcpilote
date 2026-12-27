@@ -120,9 +120,11 @@ export class SyntheticOsmPark {
     return Math.max(5, round5(r.peak * this.params.crowd * crowdCurve(parkMinutesOfDay(t)) * noise));
   }
 
-  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa'): number {
+  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa' | 'priority'): number {
     const posted = this.posted(id, t) ?? 0;
     if (queue === 'pa') return 10;
+    // Carte de Priorité (Disneyland Paris only): never planned in these parks.
+    if (queue === 'priority') return Math.min(Math.max(2, posted), 8);
     const base = queue === 'single' ? posted * 0.45 : posted;
     return Math.max(2, Math.round(base * (0.8 + 0.4 * unit(`${this.params.seed}:truth:${id}:${Math.floor(t / (10 * MINUTE))}`))));
   }

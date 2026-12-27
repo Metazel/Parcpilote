@@ -49,6 +49,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Salut l'artiste - Salle Gérard Bourgeois (spectacle 16:30, arrivée 16:02) : 16:02 → 16:50, 18 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait Le Labyrinthe de Darko. |
 | 17:19 | Étape | Le Labyrinthe de Darko (attente 8 min (annoncé 10)) : 17:06 → 17:19, 16 min à pied. |
+| 17:19 | Appli | Alerte : Le Labyrinthe de Darko ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

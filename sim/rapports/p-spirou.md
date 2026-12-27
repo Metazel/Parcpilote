@@ -15,13 +15,13 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | Indicateur | Valeur |
 | --- | --- |
 | Incontournables faits | 0/0 |
-| Attractions faites | 12 |
+| Attractions faites | 13 |
 | Spectacles à l’heure / en retard | 0 / 0 |
-| Attente réelle | 275 min |
-| Marche réelle | 30 min (1 km à vol d’oiseau) |
-| Temps sans étape (attente d’un horaire, de rien) | 60 min |
+| Attente réelle | 295 min |
+| Marche réelle | 34 min (1.1 km à vol d’oiseau) |
+| Temps sans étape (attente d’un horaire, de rien) | 30 min |
 | Changements de parc / de land | 0 / 0 |
-| Plans recalculés | 17 |
+| Plans recalculés | 16 |
 | Premier Access acheté | 0 € |
 
 ## Journée en accéléré
@@ -53,10 +53,9 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:00 | Appli | « Un besoin ? » propose Toilettes à 1 min à pied. |
 | 16:08 | Étape | Da wave : abandonnée en cours de route ou de file. |
 | 16:38 | Étape | Da wave (attente 25 min (annoncé 25)) : 16:08 → 16:38, 0 min à pied. |
-| 16:38 | Appli | Liste faite, 52 min libres : on refait Da wave. |
-| 16:38 | Appli | Liste faite, 52 min libres : on refait Da wave. |
-| 16:38 | Appli | Liste faite, 52 min libres : on refait Da wave. |
-| 16:38 | Appli | Liste faite, 52 min libres : on refait Da wave. |
+| 16:38 | Appli | Liste faite, 52 min libres : on refait La Rivière Tropicale. |
+| 17:07 | Étape | La Rivière Tropicale (attente 20 min (annoncé 20)) : 16:42 → 17:07, 4 min à pied. |
+| 17:07 | Appli | Alerte : La Rivière Tropicale ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

@@ -17,15 +17,15 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | Indicateur | Valeur |
 | --- | --- |
 | Incontournables faits | 4/4 |
-| Attractions faites | 9 |
+| Attractions faites | 8 |
 | Spectacles à l’heure / en retard | 1 / 0 |
-| Attente réelle | 286 min |
-| Marche réelle | 56 min (1.9 km à vol d’oiseau) |
-| Temps sans étape (attente d’un horaire, de rien) | 20 min |
+| Attente réelle | 255 min |
+| Marche réelle | 49 min (1.8 km à vol d’oiseau) |
+| Temps sans étape (attente d’un horaire, de rien) | 59 min |
 | Changements de parc / de land | 0 / 0 |
-| Plans recalculés | 11 |
+| Plans recalculés | 10 |
 | Premier Access acheté | 0 € |
-| Requêtes au flux | osm 1, other 25, destinations 1, children 1, live 17, schedule 1, meteo 14 |
+| Requêtes au flux | osm 1, other 25, destinations 1, children 1, live 16, schedule 1, meteo 13 |
 
 ## Journée en accéléré
 
@@ -43,15 +43,13 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 14:23 | Étape | Les petits Drakkars (attente 40 min (annoncé 40)) : 13:38 → 14:23, 4 min à pied. |
 | 15:20 | Étape | Pégase Express (attente 46 min (annoncé 40)) : 14:29 → 15:20, 6 min à pied. |
 | 15:20 | Appli | Alerte : Pluie dans 10 min (vers 15:30), pendant environ 30 min. À l’abri près d’ici : Attention Menhir ! (30 min d’attente). |
-| 15:20 | Appli | 39 min avant « Main Basse sur la Joconde » : on fait Aire de Jeux du Petit Chêne. |
-| 15:50 | Étape | Aire de Jeux du Petit Chêne (attente 17 min (annoncé 20)) : 15:28 → 15:50, 8 min à pied. |
-| 15:50 | Appli | Alerte : Partez vers Main Basse sur la Joconde au plus tard à 16:04. |
-| 15:50 | Appli | Alerte : Impossible d’arriver à temps pour Main Basse sur la Joconde. |
 | 16:00 | Imprévu | Envie pressante en pleine file. |
-| 16:00 | Appli | « Un besoin ? » propose Toilettes à 3 min à pied. |
-| 16:50 | Étape | Main Basse sur la Joconde (spectacle 16:30, arrivée 15:56) : 15:56 → 16:50, 6 min à pied. |
+| 16:00 | Appli | « Un besoin ? » propose Toilettes à 1 min à pied. |
+| 16:08 | Appli | Alerte : Partez vers Main Basse sur la Joconde au plus tard à 15:59. |
+| 16:50 | Étape | Main Basse sur la Joconde (spectacle 16:30, arrivée 16:10) : 16:10 → 16:50, 11 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait L'Envol d'Ibis. |
 | 17:21 | Étape | L'Envol d'Ibis (attente 22 min (annoncé 20)) : 16:54 → 17:21, 4 min à pied. |
+| 17:21 | Appli | Alerte : L'Envol d'Ibis ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 
@@ -65,7 +63,7 @@ _Aucun._
 
 ### Frictions
 
-_Aucun._
+- 15:20 · 39 min sans rien à faire avant « Main Basse sur la Joconde » : l’appli n’a rien proposé qui tienne.
 
 ### Angles morts
 

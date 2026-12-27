@@ -50,6 +50,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Main Stage (spectacle 16:30, arrivée 15:44) : 15:44 → 16:50, 7 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait Le Tour des Jardins. |
 | 17:14 | Étape | Le Tour des Jardins (attente 15 min (annoncé 15)) : 16:54 → 17:14, 4 min à pied. |
+| 17:14 | Appli | Alerte : Le Tour des Jardins ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

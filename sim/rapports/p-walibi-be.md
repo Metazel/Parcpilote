@@ -47,6 +47,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Amphithéâtre (spectacle 16:30, arrivée 16:00) : 16:00 → 16:50, 9 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait Tchou-Tchou Express. |
 | 17:17 | Étape | Tchou-Tchou Express (attente 15 min (annoncé 15)) : 16:57 → 17:17, 7 min à pied. |
+| 17:17 | Appli | Alerte : Tchou-Tchou Express ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

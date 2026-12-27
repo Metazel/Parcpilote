@@ -21,7 +21,7 @@ import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Op
 import { arrivalAdvice, dateRef, forecastSnapshot } from '../data/forecast';
 import { DETOUR_FACTOR, type NetworkFn, haversineM, walkMinutes } from '../domain/geo';
 import { type Route, WalkGraph } from '../domain/walkGraph';
-import { HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, priorityWait, wantedRides } from '../domain/planner';
+import { EXIT_MARGIN_MIN, HELD_SHOW_GRACE_MIN, MAX_REPEATS, type PlanInput, computePlan, entrancesOf, heightAllowed, priorityWait, wantedRides } from '../domain/planner';
 import { type PaAdvice, advisePremierAccess, remainingBudgetCents } from '../domain/premierAccess';
 import { MINUTE, formatHM, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
 import type { Attraction, GeoPoint, GroupProfile, LiveSnapshot, MealSlot, ParkHours, ParkId, ParkInfo, Place, Plan, PlanStep, Poi, Position, Priority } from '../domain/types';
@@ -1005,7 +1005,10 @@ export class AppStore {
       corrections: persisted.corrections,
       plan,
     });
-    this.set({ plan, planPending: false, advice, forcedNextId: forcedNextId ?? null });
+    // Asked for next (« On y va », « Faire maintenant ») but it no longer fits: say so, never a silent button.
+    const missed = forcedNextId && !plan.steps.some((st) => st.targetId === forcedNextId) ? catalog.get(forcedNextId) : undefined;
+    this.set({ plan, planPending: false, advice, forcedNextId: missed ? null : (forcedNextId ?? null) });
+    if (missed) this.pushAlert(`forced-miss:${missed.id}:${Math.floor(now / (5 * MINUTE))}`, 'warn', `${missed.name} ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre.`);
     this.planAlerts(plan);
     this.followEscape(plan);
     this.leavingAlert();
@@ -1482,6 +1485,8 @@ export class AppStore {
     const options: FreeOption[] = [];
     for (const place of catalog.values()) {
       if (place.kind !== 'ride' || !heightAllowed(place, profile) || place.park !== here.park) continue;
+      // Already done as many times as a day allows: « On y va » could not add it.
+      if ((doneCounts.get(place.id) ?? 0) >= MAX_REPEATS) continue;
       const live = snapshot.attractions[place.id];
       if (!live || live.status !== 'OPERATING' || live.standby === null) continue;
       const walkMin = Math.round(this.walkMinutesTo(place));
@@ -1489,7 +1494,8 @@ export class AppStore {
       const onward = until.position ? Math.round(walkMinutes(place, until.position, opts, this.network(), entrances)) : 0;
       // With the Carte de Priorité, the dedicated entrance (estimated).
       const waitMin = profile.priorityCard ? priorityWait(place, live.standby) : live.standby;
-      const totalMin = walkMin + waitMin + place.durationMin + onward;
+      // As the planner counts it: the ride over (exit included) before closing or the set-time step.
+      const totalMin = walkMin + waitMin + place.durationMin + EXIT_MARGIN_MIN + onward;
       if (totalMin > minutes) continue;
       options.push({ ride: place, walkMin, waitMin, totalMin, type: factsOf(place)?.type ?? null, again: (doneCounts.get(place.id) ?? 0) > 0 });
     }

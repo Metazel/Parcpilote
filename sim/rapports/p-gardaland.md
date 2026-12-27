@@ -48,6 +48,7 @@ _Rapport généré par le banc d’essai (`npm run sim`) : journée synthétique
 | 16:50 | Étape | Pagoda Giappoese (spectacle 16:30, arrivée 16:12) : 16:12 → 16:50, 2 min à pied. |
 | 16:50 | Appli | Liste faite, 40 min libres : on refait Jumanji: The Labyrinth. |
 | 17:12 | Étape | Jumanji: The Labyrinth (attente 10 min (annoncé 15)) : 16:57 → 17:12, 7 min à pied. |
+| 17:12 | Appli | Alerte : Jumanji: The Labyrinth ne tient plus d’ici la fermeture ou votre départ : choisissez-en une autre. |
 
 ## Rapport QA
 

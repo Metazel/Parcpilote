@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.31.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.31.2 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -139,7 +139,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 336 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 338 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 79 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
@@ -207,7 +207,8 @@ Tester l'application sans visiteurs ni parc ouvert : `npm run sim` joue des jour
 - **Panorama des parcs (0.24.0)** : la même journée de famille dans les 11 autres parcs (`sim/panorama.ts`). Chaque parc est servi comme par ThemeParks.wiki à partir de **sa propre copie OpenStreetMap** (`sim/parks.ts` : attractions et spectacles nommés à leur vraie place, restaurants ; attentes selon une journée type par genre d'attraction, rien de repris du site des parcs) ; Spirou en mode estimé (séances saisies, attente corrigée). Imprévus : panne d'un incontournable, attente doublée, averse, envie pressante en pleine file. Synthèse comparée dans `sim/rapports/0-panorama.md`.
 - Invariants de frugalité : liste des attractions téléchargée une fois par jour, pas de requêtes inutiles répétées.
 - **Profils de visite (0.28.0)** : une journée à Disneyland Paris par profil, liste construite par le profil seul (`sim/profiles.ts`) ; invariants : rien de « sensations » pour la tribu, ni montagnes russes ni tours pour la visite accessible.
-- 20 journées en environ 15 s, lancées à chaque PR dans le job « Vérifier ».
+- **Enfants et cartes d'accès (0.31.2)** (`sim/families.ts`) : trois enfants de 95, 118 et 142 cm et deux escapades (Léa et Tom, puis Tom seul) ; invariants : jamais d'attraction trop grande pour un enfant qui part, ni d'attraction que le plus petit peut faire. Carte de Priorité : la même journée jouée avec et sans la carte (attente réelle avec la carte tirée au hasard, inconnue de l'appli), comparaison dans `sim/rapports/0-cartes.md` ; invariants : pas de Premier Access payant conseillé avec la carte, entrée prioritaire seulement avec la carte, « On y va » ajoute toujours l'attraction proposée.
+- 23 journées en environ 20 s, lancées à chaque PR dans le job « Vérifier ».
 
 ## Limites connues
 

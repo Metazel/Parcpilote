@@ -1,4 +1,5 @@
 import { haversineM } from '../src/domain/geo';
+import { childrenOf, escapeLimit } from '../src/domain/children';
 import { MINUTE, formatHM, parkDateKey, parkWallTime } from '../src/domain/time';
 import type { GroupProfile, MealSlot, PlanStep, Position, Priority } from '../src/domain/types';
 import type { FetchFn } from '../src/data/themeparks';
@@ -61,7 +62,7 @@ export interface SimFeed {
   readonly events: FeedEvent[];
   readonly requests: Map<string, number>;
   status(id: string, t: number): 'OPERATING' | 'DOWN' | 'CLOSED';
-  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa'): number;
+  actual(id: string, t: number, queue: 'standby' | 'single' | 'pa' | 'priority'): number;
 }
 
 export interface Scenario {
@@ -92,6 +93,8 @@ export interface Scenario {
   readonly setup?: (ctx: Ctx) => void | Promise<void>;
   /** When the list is done and time is left: which ride to pick, or null to stop. */
   readonly onFreeTime?: (ctx: Ctx) => string | null;
+  /** Most free-time picks in the day (default 8). */
+  readonly maxFills?: number;
   /** Accept Premier Access advice within the budget. */
   readonly buyPremierAccess: boolean;
   readonly dest: string;
@@ -115,6 +118,8 @@ export interface Outcome {
     readonly walkKm: number;
     readonly idleMin: number;
     readonly paSpentEur: number;
+    /** When the group left the park. */
+    readonly endAt: number;
     readonly parkSwitches: number;
     readonly landSwitches: number;
     readonly replans: number;
@@ -233,15 +238,24 @@ export class Sim {
     this.log('appli', `« On a fini ! » après ${minutes} min : ${before} → ${after} attractions au plan.`);
   }
 
-  /** The big ones leave for a ride the little ones cannot do. */
-  startEscape(prefer?: string): void {
-    const options = this.store.escapeOptions();
+  /** The big ones leave for a ride the little ones cannot do (`going`: indexes of the children who go). */
+  startEscape(prefer?: string, going?: readonly number[]): void {
+    const options = this.store.escapeOptions(going);
     if (options.length === 0) {
       this.find('friction', 'Escapade des grands demandée, aucune attraction proposée.');
       return;
     }
+    // Invariants: an escapade ride is out of the smallest's reach, and within the reach of every
+    // child who goes.
+    const profile = this.store.getState().persisted.profile;
+    const kids = profile ? childrenOf(profile) : [];
+    const limit = going === undefined ? null : escapeLimit(kids, going);
+    for (const o of options) {
+      if (profile?.smallestHeightCm != null && o.ride.minHeightCm <= profile.smallestHeightCm) this.find('bug', `Escapade : ${o.ride.name} proposée alors que le plus petit peut la faire.`);
+      if (limit !== null && o.ride.minHeightCm > limit) this.find('bug', `Escapade : ${o.ride.name} (${o.ride.minHeightCm} cm) proposée à des enfants de ${limit} cm.`);
+    }
     const pick = options.find((o) => o.ride.id === prefer) ?? options[0]!;
-    this.store.startEscape(pick.ride.id);
+    this.store.startEscape(pick.ride.id, going);
     const esc = this.store.getState().persisted.day.escape;
     if (!esc) {
       this.find('bug', 'Escapade lancée mais non enregistrée.');
@@ -347,7 +361,9 @@ export class Sim {
         this.idleMin += Math.round((step.arriveAt - arrive) / MINUTE);
         arrive = step.arriveAt;
       }
-      const queue = step.queue === 'single' ? 'single' : step.kind === 'pa' || step.queue === 'premier' ? 'pa' : 'standby';
+      const queue = step.queue === 'single' ? 'single' : step.kind === 'pa' || step.queue === 'premier' ? 'pa' : step.queue === 'priority' ? 'priority' : 'standby';
+      // Invariant: the Carte de Priorité entrance is only planned for a group that has the card.
+      if (step.queue === 'priority' && !this.store.getState().persisted.profile?.priorityCard) this.find('bug', `${step.name} : entrée prioritaire planifiée sans Carte de Priorité.`);
       const feed = s.feed;
       const firstWait = feed ? feed.actual(step.targetId, arrive, queue) : step.waitMin;
       const started = this.clock.t;
@@ -381,7 +397,7 @@ export class Sim {
       const ridePlace = this.store.getState().catalog.get(step.targetId);
       const rideMin = ridePlace?.kind === 'ride' ? ridePlace.durationMin : 5;
       end = arrive + (wait + rideMin) * MINUTE;
-      detail = `${queue === 'single' ? 'Single Rider, ' : queue === 'pa' ? 'Premier Access, ' : ''}attente ${wait} min (annoncé ${step.waitMin})`;
+      detail = `${queue === 'single' ? 'Single Rider, ' : queue === 'pa' ? 'Premier Access, ' : queue === 'priority' ? 'Carte de Priorité, ' : ''}attente ${wait} min (annoncé ${step.waitMin})`;
       const place = this.store.getState().catalog.get(step.targetId);
       const smallest = this.store.getState().persisted.profile?.smallestHeightCm ?? null;
       if (place?.kind === 'ride' && smallest !== null && place.minHeightCm > smallest) this.find('bug', `${step.name} planifiée alors que le plus petit (${smallest} cm) n'a pas la taille (${place.minHeightCm} cm).`);
@@ -480,6 +496,8 @@ export class Sim {
         this.replans++;
         lastPlanAt = st.plan.computedAt;
       }
+      // Invariant: with the Carte de Priorité, a paid Premier Access is never advised.
+      if (st.advice && st.persisted.profile?.priorityCard) this.find('bug', `Premier Access conseillé (${st.advice.name}) malgré la Carte de Priorité.`);
       if (s.buyPremierAccess && st.advice && st.persisted.profile) {
         const a = st.advice;
         if (this.store.bookPremierAccess(a.attractionId, a.returnStart, a.priceCents)) {
@@ -495,7 +513,7 @@ export class Sim {
       if (step && step.latestDepartAt !== null && step.latestDepartAt > this.clock.t + 20 * MINUTE && (step.kind === 'show' || step.meal?.reservationAt != null)) {
         const free = this.store.freeTime();
         const pick = free && s.onFreeTime ? s.onFreeTime(this.ctx()) : null;
-        if (free && pick && fills < 8) {
+        if (free && pick && fills < (s.maxFills ?? 8)) {
           fills++;
           this.log('appli', `${free.minutes} min avant « ${step.name} » : on fait ${this.store.getState().catalog.get(pick)?.name ?? pick}.`);
           this.store.fillWith(pick);
@@ -528,11 +546,13 @@ export class Sim {
       }
       const free = this.store.freeTime();
       const pick = free && s.onFreeTime ? s.onFreeTime(this.ctx()) : null;
-      if (free && pick && fills < 8) {
+      if (free && pick && fills < (s.maxFills ?? 8)) {
         fills++;
         this.log('appli', `Liste faite, ${free.minutes} min libres : on refait ${this.store.getState().catalog.get(pick)?.name ?? pick}.`);
         this.store.fillWith(pick);
         await this.advance(this.clock.t);
+        // Invariant: what « Votre liste est faite » offers, « On y va » puts in the plan.
+        if (!this.store.getState().plan?.steps.some((x) => x.targetId === pick)) this.find('bug', `« On y va » sur ${this.store.getState().catalog.get(pick)?.name ?? pick} : rien n’est ajouté au plan.`);
         continue;
       }
       const until = Math.min(nextEvent, this.escape?.backAt ?? Infinity, this.clock.t + 15 * MINUTE);
@@ -589,6 +609,7 @@ export class Sim {
         walkKm: Math.round(this.walkM / 100) / 10,
         idleMin: this.idleMin,
         paSpentEur: this.paSpent,
+      endAt: this.clock.t,
         parkSwitches,
         landSwitches,
         replans: this.replans,
