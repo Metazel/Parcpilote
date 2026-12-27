@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.31.2 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.31.3 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -42,7 +42,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 | L'heure de partir | Groupe → **Rappels** (au choix) : vibration et notification avant un spectacle, un créneau Premier Access, une table réservée ou le retour Carte Facilité, tant que l'application est ouverte ou en arrière-plan. |
 | Un imprévu décale le programme | **« Pause » de 15, 30 ou 45 min** : le plan repart après. **Pause sans durée** (toilettes, repas qui s'éternise, enfant fatigué) : « On y va : mettre la visite en pause », puis **« On a fini ! »** : le plan est recalculé et l'application dit ce qui ne tient plus dans la journée (en alerte s'il s'agit d'un incontournable) ; une pause repas compte le repas comme pris. **« Plus tard »** : l'attraction revient dans le plan au bout d'une heure, sans être perdue comme avec « Passer ». |
 | Je teste et je donne mon avis | **« Aide et avis »** (en haut de l'écran) : mode d'emploi en quatre étapes, essai sans visite (démo Disneyland Paris), message d'avis avec informations techniques facultatives et affichées, envoyé par le testeur lui-même (partage du téléphone ou copier-coller). |
-| Pas de réseau dans le parc | **« Préparer le hors-ligne »** : liste du parc, allées et services gardés sur le téléphone (le fond de carte, lui, demande le réseau). |
+| Pas de réseau dans le parc | **« Préparer le hors-ligne »** : liste du parc, allées et services gardés sur le téléphone. Hors réseau, la carte affiche le **plan des allées** du parc à la place du fond de carte, avec les attractions, les services et le trajet ; le fond revient avec le réseau. Les tuiles OpenStreetMap ne sont jamais téléchargées à l'avance (leur politique d'usage interdit l'usage hors ligne). |
 
 ### Toutes les fonctions
 
@@ -141,7 +141,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 | --- | --- |
 | `verify` | types, lint, 338 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 79 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 80 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.

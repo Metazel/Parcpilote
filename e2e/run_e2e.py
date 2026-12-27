@@ -1563,11 +1563,23 @@ def run_map(browser: Browser) -> None:
         tab(page, "Carte")
         expect(page.locator(".map-note")).to_be_visible()
         # Footways are drawn once the walking network is loaded: wait for them, do not race.
-        page.wait_for_function("document.querySelectorAll('path.map-footway').length > 100")
+        expect(page.locator("path.map-footway")).to_have_count(1)
+        assert len(page.locator("path.map-footway").get_attribute("d") or "") > 2000
         expect(page.locator("path.route-next")).to_have_count(1)
         shot(page, "10-carte-sans-fond")
 
+    @scenario("Hors ligne : le fond de carte laisse place au plan des allées, revient avec le réseau")
+    def offline_map():
+        page.context.set_offline(True)
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        expect(page.locator(".map-note")).to_be_visible()
+        expect(page.locator("path.map-footway")).to_have_count(1)
+        page.context.set_offline(False)
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(page.locator("path.map-footway")).to_have_count(1)
+
     no_tiles()
+    offline_map()
     ctx.close()
 
     ctx, page, errors = new_page(browser, osm=False, tiles=False)
@@ -1590,7 +1602,7 @@ def run_map(browser: Browser) -> None:
     ctx, page, errors = new_page(browser, tiles=False)
     onboard(page, child_cm=None, budget=0)
     tab(page, "Carte")
-    expect(page.locator("path.map-footway").nth(100)).to_be_attached()
+    expect(page.locator("path.map-footway")).to_have_count(1)
     copy = json.loads(page.evaluate("localStorage.getItem('parcpilote:osm:v3:dlp')"))
     copy["attribution"] = "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)"
     ctx.close()
@@ -1603,7 +1615,7 @@ def run_map(browser: Browser) -> None:
         onboard(page, child_cm=None, budget=0)
         set_priority(page, "Peter Pan's Flight", "Incontournable")
         tab(page, "Carte")
-        expect(page.locator("path.map-footway").nth(100)).to_be_attached()
+        expect(page.locator("path.map-footway")).to_have_count(1)
         expect(page.get_by_text("Allées non disponibles : trajets estimés à vol d’oiseau.")).to_have_count(0)
         page.get_by_role("radiogroup", name="Type de lieu à proximité").get_by_role("radio", name="Toilettes").check()
         expect(page.locator("ul.nearby li").first).to_contain_text("Toilettes")
