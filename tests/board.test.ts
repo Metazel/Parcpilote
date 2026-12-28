@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOARD_MAX, boardOf, cellOf, roll } from '../src/domain/board';
 import type { PlanStep } from '../src/domain/types';
-import { SWIPE_TRIGGER_PX, swipeSide } from '../src/ui/swipe';
+import { SWIPE_TRIGGER_PX, revealSide, swipeSide } from '../src/ui/swipe';
 
 const step = (id: string, at: number, kind: PlanStep['kind'] = 'ride'): PlanStep =>
   ({ kind, targetId: id, name: `Nom ${id}`, arriveAt: at, startAt: at + 10, endAt: at + 20, position: { park: 'p1', lat: 0, lon: 0 } }) as unknown as PlanStep;
@@ -35,6 +35,16 @@ describe('plateau du jour', () => {
     expect(long.squares[long.here!]?.state).toBe('here');
   });
 
+  it('le plateau de Plan replie les cases faites au-delà des deux dernières', () => {
+    const log = Array.from({ length: 6 }, (_, i) => done(`x${i}`, i));
+    const b = boardOf(log, [step('n', 99), step('m', 120)], [], BOARD_MAX, 2);
+    expect(b.squares.map((s) => s.state)).toEqual(['done', 'done', 'here', 'ahead']);
+    expect(b.squares[0]?.name).toBe('Nom x4');
+    expect(b.done).toBe(6);
+    expect(b.here).toBe(2);
+    expect(boardOf([], [step('n', 99)], [], BOARD_MAX, 2).here).toBe(0);
+  });
+
   it('le plateau serpente : ligne paire de gauche à droite, impaire de droite à gauche', () => {
     expect([0, 1, 2, 3, 4, 5, 6].map((i) => cellOf(i, 3))).toEqual([
       { row: 0, col: 0 },
@@ -65,5 +75,9 @@ describe('glisser le billet', () => {
     expect(swipeSide(-SWIPE_TRIGGER_PX, true, true)).toBe('left');
     expect(swipeSide(-200, false, true)).toBeNull();
     expect(swipeSide(200, true, false)).toBeNull();
+  });
+
+  it('ne révèle un côté qu’au-delà d’une petite zone morte', () => {
+    expect([revealSide(0), revealSide(24), revealSide(25), revealSide(-25), revealSide(-10)]).toEqual([null, null, 'right', 'left', null]);
   });
 });

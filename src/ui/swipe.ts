@@ -11,8 +11,14 @@ export const SWIPE_TRIGGER_PX = 96;
 /** Movement (px) before deciding whether the gesture is horizontal. */
 const SLOP_PX = 10;
 
-export interface Swipe {
-  readonly dx: number;
+export type SwipeSide = 'left' | 'right' | null;
+
+export interface Swipe<T extends HTMLElement> {
+  /** The card that moves (its transform is set directly: no re-render per finger move). */
+  readonly ref: { current: T | null };
+  /** Side shown behind the card (changes a few times per gesture, not on every move). */
+  readonly side: SwipeSide;
+  /** A horizontal drag is under way (set once per gesture). */
   readonly dragging: boolean;
   readonly handlers: {
     onPointerDown: (e: PointerEvent) => void;
@@ -29,18 +35,38 @@ export function swipeSide(dx: number, canLeft: boolean, canRight: boolean): 'lef
   return null;
 }
 
-export function useSwipe(onLeft: (() => void) | null, onRight: (() => void) | null): Swipe {
+/** Side to reveal behind the card while it moves (24 px of dead zone). */
+export function revealSide(dx: number): SwipeSide {
+  return dx > 24 ? 'right' : dx < -24 ? 'left' : null;
+}
+
+export function useSwipe<T extends HTMLElement>(onLeft: (() => void) | null, onRight: (() => void) | null): Swipe<T> {
+  const ref = useRef<T>(null);
   const start = useRef<{ x: number; y: number; id: number; horizontal: boolean | null } | null>(null);
-  const [dx, setDx] = useState(0);
+  const frame = useRef(0);
+  const [side, setSide] = useState<SwipeSide>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const place = (dx: number) => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.style.transform = dx === 0 ? '' : `translateX(${dx}px) rotate(${dx / 40}deg)`;
+    });
+  };
 
   const reset = () => {
     start.current = null;
-    setDx(0);
+    place(0);
+    setSide(null);
+    setDragging(false);
   };
 
   return {
-    dx,
-    dragging: start.current?.horizontal === true,
+    ref,
+    side,
+    dragging,
     handlers: {
       onPointerDown: (e) => {
         if (e.button !== 0 || (!onLeft && !onRight)) return;
@@ -61,6 +87,10 @@ export function useSwipe(onLeft: (() => void) | null, onRight: (() => void) | nu
             start.current = null;
             return;
           }
+          setDragging(true);
+          // A drag that started on text must not leave it selected (a second drag would then
+          // start a native drag-and-drop and be cancelled).
+          window.getSelection()?.removeAllRanges();
           try {
             (e.currentTarget as Element).setPointerCapture(e.pointerId);
           } catch {
@@ -69,15 +99,18 @@ export function useSwipe(onLeft: (() => void) | null, onRight: (() => void) | nu
         }
         // Resist on a side with no action.
         const blocked = (mx > 0 && !onRight) || (mx < 0 && !onLeft);
-        setDx(blocked ? mx / 6 : mx);
+        const dx = blocked ? mx / 6 : mx;
+        place(dx);
+        const next = revealSide(dx);
+        if (next !== side) setSide(next);
       },
       onPointerUp: (e) => {
         const s = start.current;
         if (!s || s.id !== e.pointerId) return reset();
-        const side = s.horizontal ? swipeSide(e.clientX - s.x, onLeft !== null, onRight !== null) : null;
+        const chosen = s.horizontal ? swipeSide(e.clientX - s.x, onLeft !== null, onRight !== null) : null;
         reset();
-        if (side === 'right') onRight?.();
-        if (side === 'left') onLeft?.();
+        if (chosen === 'right') onRight?.();
+        if (chosen === 'left') onLeft?.();
       },
       onPointerCancel: reset,
     },

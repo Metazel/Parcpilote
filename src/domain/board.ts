@@ -45,6 +45,8 @@ export function boardOf(
   steps: readonly PlanStep[],
   wishes: ReadonlyArray<readonly [string, Priority]>,
   max = BOARD_MAX,
+  /** Done squares always shown (older ones fold into the start square's count). */
+  keepPast = Number.POSITIVE_INFINITY,
 ): Board {
   const musts = new Set(wishes.filter(([, p]) => p === 'must').map(([id]) => id));
   const doneIds = new Set(log.map((e) => e.id));
@@ -61,8 +63,8 @@ export function boardOf(
     park: s.position.park,
   }));
   // Keep the end of the past (at least the last two squares) and as much of the future as fits.
-  const keepPast = Math.max(max - ahead.length, Math.min(2, past.length));
-  const shownPast = keepPast > 0 ? past.slice(-keepPast) : [];
+  const room = Math.min(keepPast, Math.max(max - ahead.length, Math.min(2, past.length)));
+  const shownPast = room > 0 ? past.slice(-room) : [];
   const squares = [...shownPast, ...ahead].slice(0, Math.max(max, shownPast.length + 1));
   const here = ahead.length > 0 ? shownPast.length : null;
   const mustDone = [...musts].filter((id) => doneIds.has(id)).length;

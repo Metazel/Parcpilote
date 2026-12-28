@@ -3717,6 +3717,9 @@ textarea {
 }
 
 .ticket .chip {
+  min-height: 44px;
+  padding: 6px 12px 6px 10px;
+  gap: 5px;
   border-color: rgb(255 255 255 / 0.45);
   background: rgb(255 255 255 / 0.08);
   color: var(--ticket-ink);
@@ -3730,12 +3733,6 @@ textarea {
 .ticket-actions {
   gap: 6px;
   margin-top: 12px;
-}
-
-.ticket .chip {
-  min-height: 44px;
-  padding: 6px 12px 6px 10px;
-  gap: 5px;
 }
 
 /* List tools (Préciser, Avis récents, Ajouter une note) as chips too. */
@@ -3949,14 +3946,13 @@ textarea {
 
 .gauge-end-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .gauge .chip {
-  min-height: 44px;
-  padding-block: 6px;
+  padding: 6px 12px;
 }
 
 /* ---- swipe the ticket ---- */
