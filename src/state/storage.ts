@@ -32,6 +32,8 @@ import { VISIT_STYLES, type VisitStyle } from '../domain/visitStyles';
  */
 
 export const STORAGE_KEY = 'parcpilote:v1';
+/** Set once the visitor has swiped the ticket: the hint under it is no longer shown. */
+export const GESTURE_KEY = 'parcpilote:geste';
 const MAX_BYTES = 512 * 1024;
 
 export interface StorageLike {

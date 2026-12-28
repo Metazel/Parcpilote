@@ -138,7 +138,14 @@ function LazyMap(props: MapScreenProps) {
 
 export function App() {
   const state = useAppState();
+  const store = useStore();
   const [tab, setTab] = useState<Tab>('now');
+  // An emergency (a child who needs to go): the nearest toilets and the way there, in one tap.
+  const toToilets = () => {
+    const near = store.nearest('toilets', 1)[0];
+    if (near) store.setMapFocus(near.poi.id);
+    setTab('map');
+  };
   const [reportId, setReportId] = useState<string | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
@@ -185,7 +192,18 @@ export function App() {
           </button>
         </div>
         {tab !== 'games' && (
-          <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`} compact={!onboarding && tab !== 'now'}>
+          <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`} compact={!onboarding}
+            action={
+              onboarding ? null : (
+                <button class="btn btn-small toilets-now" type="button" onClick={toToilets}>
+                  <span class="wc" aria-hidden="true">
+                    WC
+                  </span>
+                  Toilettes<span class="visually-hidden"> : les plus proches, avec le trajet</span>
+                </button>
+              )
+            }
+          >
             <StatusLine />
           </ParkBanner>
         )}

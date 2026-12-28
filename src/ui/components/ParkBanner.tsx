@@ -7,7 +7,7 @@ import { sceneOf } from './ParkScenes';
  * (unless the device asks for less motion) and can be replayed at will with « Rejouer ».
  * Scenes are original drawings: no logo, mascot, character or exact ride from the parks.
  */
-export function ParkBanner({ destId, name, place, compact = false, children }: { destId: string; name: string; place: string; compact?: boolean; children?: ComponentChildren }) {
+export function ParkBanner({ destId, name, place, compact = false, action = null, children }: { destId: string; name: string; place: string; compact?: boolean; action?: ComponentChildren; children?: ComponentChildren }) {
   const scene = sceneOf(destId);
   const Draw = scene.draw;
   const svg = useRef<SVGSVGElement>(null);
@@ -38,6 +38,7 @@ export function ParkBanner({ destId, name, place, compact = false, children }: {
         <p class="park-name">{name}</p>
         <p class="park-place">{place}</p>
         {children}
+        {action}
       </div>
       <button class="park-replay" type="button" onClick={play} aria-label={`Rejouer l’animation de ${name}`}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">

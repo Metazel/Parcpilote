@@ -83,9 +83,20 @@ def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) ->
     })
 
 
-def new_page(browser: Browser, *, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, meteo: str | None = None, attente: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
+UNFOLD_JS = """
+new MutationObserver(() => {
+  for (const d of document.querySelectorAll('details.fold:not([data-e2e])')) { d.dataset.e2e = '1'; d.open = true; }
+}).observe(document, { childList: true, subtree: true });
+"""
+
+
+def new_page(browser: Browser, *, unfold: bool = True, live_mock: bool = False, osm: bool = True, tiles: bool = True, site_osm: str | None = None, meteo: str | None = None, attente: str | None = None, **extra) -> tuple[BrowserContext, Page, list[str]]:
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
+    # Groupe folds its sections (0.33). Most scenarios fill fields there: each folded section is
+    # opened once as it appears, as a visitor would. The « Groupe en un écran » scenario keeps them folded.
+    if unfold:
+        ctx.add_init_script(UNFOLD_JS)
     # Park weather (Open-Meteo): offline unless a scenario provides an answer.
     if meteo is None:
         ctx.route("https://api.open-meteo.com/**", lambda route: route.abort("internetdisconnected"))
@@ -238,6 +249,17 @@ def tab(page: Page, name: str) -> None:
     page.get_by_role("navigation", name="Navigation principale").get_by_role("button", name=name).click()
 
 
+GLANCE = {"Coupe-file": "Premier Access conseillé", "Météo": "Météo du parc", "Groupes": "Groupes séparés", "Carnet": "Carnet du jour", "Ensuite": "Ensuite"}
+
+
+def glance(page: Page, label: str) -> None:
+    """Open a tile of « La journée en un coup d’œil » (Maintenant), unless its panel is already shown."""
+    if page.get_by_role("region", name=GLANCE[label]).count():
+        return
+    page.get_by_role("region", name="La journée en un coup d’œil").get_by_role("button", name=re.compile("^" + label)).click()
+    expect(page.get_by_role("region", name=GLANCE[label])).to_be_visible()
+
+
 def sign_title(page: Page) -> str:
     return page.locator("#next-title").inner_text().strip()
 
@@ -276,21 +298,29 @@ def run(browser: Browser) -> None:
         assert re.search(r"\d+ min", facts) and re.search(r"\d{2}:\d{2}", facts), facts
         box = page.locator(".sign").bounding_box()
         assert box and box["y"] + box["height"] <= 844, f"panneau hors écran: {box}"
+        # One screen: the needs and the first tiles of the day stay above the tab bar (0.33).
+        bar = page.locator(".tabbar").bounding_box()
+        assert bar
+        for sel in [".need", ".glance-tiles li >> nth=0"]:
+            b = page.locator(sel).bounding_box()
+            assert b and b["y"] + b["height"] <= bar["y"], f"{sel} sous la barre d'onglets: {b}, barre {bar}"
         shot(page, "02-maintenant")
 
     @scenario("Étape terminée : position et plan mis à jour")
     def s4():
         page.get_by_role("button", name=re.compile("Attraction faite|Spectacle vu|Repas terminé")).click()
         expect(page.locator("#next-title")).not_to_have_text(state["first"])
-        # Carnet du jour: one stamp, named after the step just done, announced to screen readers.
+        # The new ticket takes the focus, and the first exploit is celebrated (status message).
+        expect(page.locator("#next-title")).to_be_focused()
+        expect(page.locator(".celebration-region[role=status]")).to_contain_text("Premier tampon")
+        # Carnet du jour (a tile of the day): one stamp, named after the step just done.
+        expect(page.get_by_role("button", name=re.compile("^Carnet"))).to_contain_text("1 tampon")
+        glance(page, "Carnet")
         stamps = page.get_by_role("list", name="Tampons du jour").locator("li.stamp:not(.stamp-slot)")
         expect(stamps).to_have_count(1)
         expect(stamps.first).to_contain_text(state["first"])
         expect(page.locator(".carnet-sum")).to_contain_text("1 attraction")
         shot(page, "02b-carnet")
-        # The new ticket takes the focus, and the first exploit is celebrated (status message).
-        expect(page.locator("#next-title")).to_be_focused()
-        expect(page.locator(".celebration-region[role=status]")).to_contain_text("Premier tampon")
         expect(page.get_by_role("list", name="Tampons du jour")).to_be_visible()
         expect(page.locator(".medal-won", has_text="Premier tampon")).to_have_count(1)
 
@@ -348,6 +378,7 @@ def run(browser: Browser) -> None:
         page.get_by_label("Aller à l'heure").fill("13:00")
         page.get_by_role("button", name="Aller à cette heure").click()
         tab(page, "Maintenant")
+        glance(page, "Coupe-file")
         panel = page.locator("section.panel", has_text="Premier Access conseillé")
         expect(panel).to_be_visible()
         name = re.split(r"\s*:\s*", panel.locator("h2").inner_text(), maxsplit=1)[1]
@@ -628,6 +659,7 @@ def run_live(browser: Browser) -> None:
         onboard(page, child_cm=None, budget=0)
         set_priority(page, "Peter Pan's Flight", "Incontournable")
         tab(page, "Maintenant")
+        glance(page, "Météo")
         panel = page.get_by_role("region", name="Météo du parc")
         expect(panel).to_contain_text(re.compile(r"Pluie dans \d+ min \(vers \d\d:\d\d\), pendant environ \d+ min\."))
         # The sky as a picture, with its text alternative, and the next hours.
@@ -1033,6 +1065,7 @@ def run_share(browser: Browser) -> None:
         assert "Incontournables :\n- Peter Pan's Flight" in page.evaluate("navigator.clipboard.readText()")
         tab(page, "Maintenant")
         page.get_by_role("button", name=re.compile("Attraction faite|Spectacle vu")).click()
+        glance(page, "Carnet")
         page.get_by_role("button", name="Partager notre journée").click()
         expect(page.locator("#share-day-status")).to_contain_text("Copié")
         day = page.evaluate("navigator.clipboard.readText()")
@@ -1194,6 +1227,44 @@ def run_free_time(browser: Browser) -> None:
     board()
     ctx.close()
 
+    ctx, page, errors = new_page(browser, unfold=False, bypass_csp=True)
+
+    @scenario("Groupe en un écran : sections repliées avec l'essentiel, erreur qui ouvre sa section (RGAA)")
+    def folds():
+        page.goto(URL)
+        # First visit: only the park and « Qui vient » are open; the rest says what is set.
+        expect(page.get_by_label("Nombre de personnes")).to_be_visible()
+        access = page.get_by_role("region", name="Accès et files")
+        expect(access).to_contain_text("Sans carte d’accès")
+        expect(page.get_by_label("Budget Premier Access par personne (€)")).to_be_hidden()
+        page.get_by_label("Nombre de personnes").fill("3")
+        page.get_by_label("Il y a des enfants dans le groupe").check()
+        page.get_by_label("Taille de l’enfant 1 (cm)").fill("110")
+        page.get_by_role("button", name="Commencer la visite").click()
+        expect(page.get_by_role("heading", name="Ma liste")).to_be_visible()
+        tab(page, "Groupe")
+        expect(page.get_by_role("region", name="Qui vient")).to_contain_text("3 personnes, dont 1 enfant (110 cm)")
+        expect(page.get_by_role("region", name="Rythme de la journée")).to_contain_text("déjeuner sur le pouce vers 12:30")
+        expect(page.get_by_role("region", name="Réglages de l’application")).to_contain_text("rappels")
+        height = page.evaluate("document.documentElement.scrollHeight")
+        assert height <= 1.6 * 844, f"Groupe trop long replié : {height} px"
+        check_axe(page, "Groupe replié")
+        # A field to correct inside a folded section: the section opens and the field takes the focus.
+        page.get_by_text("Accès et files", exact=True).click()
+        page.get_by_label("Budget Premier Access par personne (€)").fill("-5")
+        page.get_by_text("Accès et files", exact=True).click()
+        expect(page.get_by_label("Budget Premier Access par personne (€)")).to_be_hidden()
+        page.get_by_role("button", name="Enregistrer").click()
+        budget = page.get_by_label("Budget Premier Access par personne (€)")
+        expect(budget).to_be_visible()
+        expect(budget).to_be_focused()
+        expect(budget).to_have_attribute("aria-invalid", "true")
+        shot(page, "43-groupe-replie")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    folds()
+    ctx.close()
+
 
 def run_groups(browser: Browser) -> None:
     """0.20.0 : groupes séparés (où on est, rendez-vous) et fin de visite ensemble."""
@@ -1214,6 +1285,7 @@ def run_groups(browser: Browser) -> None:
         onboard(page, child_cm=110, budget=0)
         set_priority(page, "Buzz Lightyear Laser Blast", "Incontournable")
         tab(page, "Maintenant")
+        glance(page, "Groupes")
         panel = page.get_by_role("region", name="Groupes séparés")
         panel.get_by_role("button", name="Dire où on est").click()
         panel.get_by_role("button", name="Enregistrer le nom").click()
@@ -1246,6 +1318,7 @@ def run_groups(browser: Browser) -> None:
         tab(page, "Plan")
         expect(page.get_by_text("Rendez-vous avec « les ados » : Big Thunder Mountain").first).to_be_visible()
         tab(page, "Maintenant")
+        glance(page, "Groupes")
         panel = page.get_by_role("region", name="Groupes séparés")
         expect(panel).to_contain_text("Rendez-vous avec « les ados » à 11:00")
         panel.get_by_role("button", name="Envoyer le rendez-vous").click()
@@ -1297,6 +1370,7 @@ def run_groups(browser: Browser) -> None:
         fresh.get_by_role("button", name="Commencer la visite").click()
         expect(fresh.get_by_role("heading", name="Ma liste")).to_be_visible()
         tab(fresh, "Maintenant")
+        glance(fresh, "Groupes")
         panel = fresh.get_by_role("region", name="Groupes séparés")
         expect(panel.get_by_role("list", name="Nouvelles des autres groupes")).to_contain_text("« les ados » : Tonnerre de Zeus")
         panel.get_by_role("button", name="Dire où on est").click()
@@ -1446,6 +1520,7 @@ def run_pause_escape(browser: Browser) -> None:
         expect(on).to_be_visible()
         on.get_by_role("button", name="Ils sont revenus !").click()
         expect(page.locator(".alerts")).to_contain_text("Tom est de retour")
+        glance(page, "Carnet")
         expect(page.get_by_role("list", name="Tampons du jour")).to_contain_text("(Tom)")
         tab(page, "Groupe")
         expect(page.get_by_label("Prénom de l’enfant 2 (facultatif)")).to_have_value("Tom")
@@ -1591,6 +1666,10 @@ def run_map(browser: Browser) -> None:
         expect(page.get_by_text(re.compile("Position du téléphone, précision 15 m"))).to_be_visible()
         expect(page.locator(".map-canvas")).to_have_attribute("data-view", re.compile(r"^1[7-9](\.5)?\|48\.874"))
         expect(page.locator("path.me-dot:not(.me-estimated)")).to_have_count(1)
+        # « Me localiser » opens the map full screen; « Réduire la carte » brings back the miniature and the lists.
+        expect(page.locator(".map-big")).to_have_count(1)
+        page.get_by_role("button", name="Réduire la carte").click()
+        expect(page.locator(".map-big")).to_have_count(0)
         first = page.locator("ul.nearby li").first
         expect(first).to_contain_text("Toilettes")
         assert re.search(r"\d+ min à pied", first.inner_text()), first.inner_text()
@@ -1598,13 +1677,43 @@ def run_map(browser: Browser) -> None:
         expect(page.locator("path.route-focus")).to_have_count(1)
         expect(page.locator("#sel-title")).to_have_text("Toilettes")
         expect(page.locator("section.panel")).to_contain_text("À pied depuis votre position")
+        page.keyboard.press("Escape")
+        expect(page.locator(".map-big")).to_have_count(0)
+        expect(page.get_by_role("button", name="Toucher pour agrandir la carte")).to_be_focused()
         page.get_by_role("radiogroup", name="Type de lieu à proximité").get_by_role("radio", name="Restauration").check()
         expect(page.locator("ul.nearby")).to_contain_text("<img src=x onerror=alert(1)>")
         assert page.locator("img[src='x']").count() == 0
         shot(page, "09-proximite")
         assert not [e for e in errors if "dialog" in e or "pageerror" in e], errors
 
+    @scenario("Urgence toilettes et carte miniature : un appui depuis n'importe quel écran, agrandir, réduire")
+    def toilets_now():
+        tab(page, "Plan")
+        page.get_by_role("button", name=re.compile("^Toilettes : les plus proches")).click()
+        expect(page.get_by_role("navigation", name="Navigation principale").get_by_role("button", name="Carte")).to_have_attribute("aria-current", "page")
+        expect(page.locator(".map-big")).to_have_count(1)
+        expect(page.locator("#sel-title")).to_have_text("Toilettes")
+        expect(page.locator("path.route-focus")).to_have_count(1)
+        expect(page.locator(".map-sheet")).to_contain_text(re.compile(r"À pied depuis votre position : \d+ min"))
+        # A tap outside the map brings it back to a miniature, which does not move under the finger.
+        page.locator(".map-backdrop").click(position={"x": 4, "y": 4}, force=True)
+        expect(page.locator(".map-big")).to_have_count(0)
+        expect(page.locator(".map-still")).to_have_count(1)
+        expect(page.locator(".leaflet-control-zoom")).to_be_hidden()
+        page.get_by_role("button", name="Toucher pour agrandir la carte").click()
+        expect(page.locator(".map-big")).to_have_count(1)
+        expect(page.get_by_role("button", name="Réduire la carte")).to_be_focused()
+        expect(page.locator(".leaflet-control-zoom")).to_be_visible()
+        # Again from the map itself: the route is drawn at once.
+        page.get_by_role("button", name="Réduire la carte").click()
+        page.get_by_role("button", name=re.compile("^Toilettes : les plus proches")).click()
+        expect(page.locator(".map-big")).to_have_count(1)
+        expect(page.locator("path.route-focus")).to_have_count(1)
+        shot(page, "44-toilettes")
+        assert not [e for e in errors if "pageerror" in e], errors
+
     geo()
+    toilets_now()
     ctx.close()
 
     ctx, page, errors = new_page(browser, tiles=False)
@@ -1853,6 +1962,7 @@ def run_easy(browser: Browser) -> None:
         shot(page, "31-priorite-plan")
         tab(page, "Maintenant")
         expect(page.get_by_role("heading", name=re.compile("Premier Access conseillé"))).to_have_count(0)
+        expect(page.get_by_role("button", name=re.compile("^Coupe-file"))).to_have_count(0)
         tab(page, "Groupe")
         expect(page.get_by_label("Une personne a la Carte de Priorité (handicap)")).to_be_checked()
         assert not [e for e in errors if "pageerror" in e], errors
@@ -2097,7 +2207,9 @@ def run_meals(browser: Browser) -> None:
         expect(page.locator(".sign").get_by_role("link", name=re.compile("Voir le menu"))).to_have_attribute("href", "https://example.org/carte")
         shot(page, "repas-billet")
         tab(page, "Carte")
+        page.get_by_role("button", name="Toucher pour agrandir la carte").click()
         expect(page.locator(".layers").get_by_label("Pique-nique")).to_be_checked()
+        page.get_by_role("button", name="Réduire la carte").click()
         page.get_by_role("radiogroup", name="Type de lieu à proximité").get_by_role("radio", name="Pique-nique").check()
         expect(page.locator("ul.nearby")).to_contain_text("hors du parc")
         page.get_by_role("radiogroup", name="Type de lieu à proximité").get_by_role("radio", name="Restauration").check()

@@ -18,7 +18,7 @@ import { WeatherGlyph } from '../components/WeatherGlyph';
 import { VisitStartCard } from '../components/Visit';
 import { NowGauge } from '../components/Plateau';
 import { ChipIcon } from '../components/Icons';
-import { useSwipe } from '../swipe';
+import { gestureKnown, useSwipe } from '../swipe';
 
 interface Props {
   readonly go: (tab: Tab) => void;
@@ -291,7 +291,7 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
           </button>
         )}
       </div>
-      {!booking && <p class="swipe-tip">Glissez : à droite c’est fait{canLater ? ', à gauche plus tard' : ''}.</p>}
+      {!booking && !gestureKnown() && <p class="swipe-tip">Glissez : à droite c’est fait{canLater ? ', à gauche plus tard' : ''}.</p>}
       </div>
     </section>
     </div>
@@ -699,6 +699,7 @@ export function NowScreen({ go, report }: Props) {
       <VisitStartCard />
       <PauseBanner />
       <FreeTimePanel />
+      {plan && <NowGauge log={persisted.day.log} steps={plan.steps} wishes={persisted.wishes} onOpen={() => go('plan')} />}
       {first ? (
         <NextSign key={`${first.kind}:${first.targetId}:${first.rep}`} step={first} now={now} report={report} go={go} />
       ) : store.freeTime() ? null : (
@@ -737,54 +738,118 @@ export function NowScreen({ go, report }: Props) {
           </div>
         </div>
       )}
-      {plan && <NowGauge log={persisted.day.log} steps={plan.steps} wishes={persisted.wishes} onOpen={() => go('plan')} />}
       </div>
 
       <div class="now-side">
-      <WeatherPanel go={go} />
       <NeedPanel go={go} />
       <EscapePanel />
-      <GroupsPanel go={go} />
       <EasyAccessHeld />
-
-      <PremierAccessAdvice />
-
-      {rest.length > 0 && (
-        <section class="panel" aria-labelledby="then-title">
-          <h2 id="then-title">Ensuite</h2>
-          <ol class="reasons">
-            {rest.slice(0, 4).map((s, i) => (
-              <li key={`${s.kind}:${s.targetId}:${i}`}>
-                <span>{s.kind === 'easy-book' ? `Inscription Carte Facilité : ${s.name}` : stepTitle(s)}</span>
-                <span class="num muted">{formatHM(s.kind === 'ride' || s.kind === 'pa' ? s.arriveAt : s.startAt)}</span>
-              </li>
-            ))}
-          </ol>
-          <button class="btn btn-quiet btn-small" type="button" onClick={() => go('plan')}>
-            Voir tout le plan
-          </button>
-        </section>
-      )}
-
-      <Carnet />
+      <Glance rest={rest} go={go} />
       <LiveCredit />
-
-      {plan && (
-        <dl class="summary">
-          <div>
-            <dt>Incontournables planifiés</dt>
-            <dd class="num">
-              {plan.totals.mustPlanned}/{plan.totals.mustTotal}
-            </dd>
-          </div>
-          <div>
-            <dt>Attente prévue</dt>
-            <dd class="num">{minutes(plan.totals.waitMin)}</dd>
-          </div>
-        </dl>
-      )}
       </div>
     </div>
+  );
+}
+
+type GlanceId = 'pa' | 'then' | 'weather' | 'groups' | 'carnet';
+
+/**
+ * The rest of the day at a glance: one small tile per subject with what matters now (next
+ * steps, sky, other groups, stamps). A tile opens its panel below; one at a time, so the
+ * screen stays a screen.
+ */
+function Glance({ rest, go }: { rest: readonly PlanStep[]; go: (tab: Tab) => void }) {
+  const { weather, now, persisted, advice } = useAppState();
+  const [open, setOpen] = useState<GlanceId | null>(null);
+  const { groups, meeting, log } = persisted.day;
+  const next = rest[0];
+  const stamps = log.filter((e) => e.kind !== 'meal').length;
+  const news = weather ? weatherNews(weather, now, formatHM) : null;
+  const tiles: Array<{ id: GlanceId; label: string; value: string; icon: preact.ComponentChildren }> = [];
+  if (advice) {
+    tiles.push({ id: 'pa', label: `Coupe-file, ${euros(advice.priceCents)}`, value: advice.name, icon: <Glyph kind="pa" size={18} /> });
+  }
+  if (next) {
+    tiles.push({
+      id: 'then',
+      label: `Ensuite, ${formatHM(next.kind === 'ride' || next.kind === 'pa' ? next.arriveAt : next.startAt)}`,
+      value: next.kind === 'easy-book' ? `Inscription : ${next.name}` : stepTitle(next),
+      icon: <Glyph kind={next.kind} size={18} />,
+    });
+  }
+  if (weather) {
+    const temp = weather.tempC !== null ? `${Math.round(weather.tempC)}\u00a0°C` : '';
+    tiles.push({
+      id: 'weather',
+      label: 'Météo',
+      value: news ?? [SKY_LABEL[weather.sky], temp].filter(Boolean).join(', '),
+      icon: <WeatherGlyph sky={weather.sky} night={weather.night} size={22} />,
+    });
+  }
+  tiles.push({
+    id: 'groups',
+    label: 'Groupes',
+    value: meeting ? `Rendez-vous à ${formatHM(meeting.at)}` : groups.length > 0 ? `${groups.length} ${groups.length > 1 ? 'autres groupes' : 'autre groupe'}` : 'Se retrouver',
+    icon: <ChipIcon name="route" />,
+  });
+  tiles.push({
+    id: 'carnet',
+    label: 'Carnet',
+    value: stamps === 0 ? 'Aucun tampon' : `${stamps} ${stamps > 1 ? 'tampons' : 'tampon'}`,
+    icon: <Glyph kind="ride" size={18} />,
+  });
+  const shown = open && tiles.some((t) => t.id === open) ? open : null;
+
+  return (
+    <section class="glance" aria-label="La journée en un coup d’œil">
+      <ul class="glance-tiles">
+        {tiles.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              class="glance-tile"
+              aria-expanded={shown === t.id}
+              aria-controls={`glance-${t.id}`}
+              onClick={() => setOpen(shown === t.id ? null : t.id)}
+            >
+              <span class="glance-icon" aria-hidden="true">
+                {t.icon}
+              </span>
+              <span class="glance-label">{t.label}</span>
+              <span class="glance-value">{t.value}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown && (
+        <div id={`glance-${shown}`} class="glance-panel">
+          {shown === 'pa' && <PremierAccessAdvice />}
+          {shown === 'then' && <ThenPanel rest={rest} go={go} />}
+          {shown === 'weather' && <WeatherPanel go={go} />}
+          {shown === 'groups' && <GroupsPanel go={go} />}
+          {shown === 'carnet' && <Carnet />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ThenPanel({ rest, go }: { rest: readonly PlanStep[]; go: (tab: Tab) => void }) {
+  return (
+    <section class="panel" aria-labelledby="then-title">
+      <h2 id="then-title">Ensuite</h2>
+      <ol class="reasons">
+        {rest.slice(0, 4).map((s, i) => (
+          <li key={`${s.kind}:${s.targetId}:${i}`}>
+            <span>{s.kind === 'easy-book' ? `Inscription Carte Facilité : ${s.name}` : stepTitle(s)}</span>
+            <span class="num muted">{formatHM(s.kind === 'ride' || s.kind === 'pa' ? s.arriveAt : s.startAt)}</span>
+          </li>
+        ))}
+      </ol>
+      <button class="btn btn-quiet btn-small" type="button" onClick={() => go('plan')}>
+        Voir tout le plan
+      </button>
+    </section>
   );
 }
 
