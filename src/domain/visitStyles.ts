@@ -91,7 +91,7 @@ interface Known {
 }
 
 const THRILL_TYPES: ReadonlySet<RideType> = new Set(['coaster', 'tower', 'drive']);
-const LITTLE_TYPES: ReadonlySet<RideType> = new Set(['kids', 'spin', 'dark', 'transport', 'play', 'walk', 'film']);
+const LITTLE_TYPES: ReadonlySet<RideType> = new Set(['kids', 'spin', 'dark', 'transport', 'play', 'walk', 'film', 'meet']);
 const ROMANTIC_TYPES: ReadonlySet<RideType> = new Set(['dark', 'water', 'transport', 'walk', 'film']);
 const STEP_FREE_TYPES: ReadonlySet<RideType> = new Set(['dark', 'film', 'transport', 'walk']);
 

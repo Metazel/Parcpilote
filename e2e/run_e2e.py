@@ -85,7 +85,7 @@ def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) ->
 
 UNFOLD_JS = """
 new MutationObserver(() => {
-  for (const d of document.querySelectorAll('details.fold:not([data-e2e]), details.item-more:not([data-e2e])')) { d.dataset.e2e = '1'; d.open = true; }
+  for (const d of document.querySelectorAll('details.fold:not([data-e2e]), details.item-more:not([data-e2e]), details.list-cat:not([data-e2e])')) { d.dataset.e2e = '1'; d.open = true; }
 }).observe(document, { childList: true, subtree: true });
 """
 
@@ -94,7 +94,7 @@ def new_page(browser: Browser, *, unfold: bool = True, live_mock: bool = False, 
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
     # Groupe folds its sections (0.33). Most scenarios fill fields there: each folded section is
-    # opened once as it appears, as a visitor would. The « Groupe en un écran » and « Ma liste compacte » scenarios keep them folded (Ma liste: « Détails » of each item, 0.34).
+    # opened once as it appears, as a visitor would. The « Groupe en un écran » and « Ma liste compacte » scenarios keep them folded (Ma liste: « Détails » of each item, 0.34; sub-lists by park, 0.35).
     if unfold:
         ctx.add_init_script(UNFOLD_JS)
     # Park weather (Open-Meteo): offline unless a scenario provides an answer.
@@ -181,8 +181,10 @@ OVERPASS = json.dumps(overpass_grid())
 
 # Ma liste renders its far-away sections lazily (content-visibility: auto, 600 px placeholder):
 # axe would then measure targets overlapping the next section's placeholder, which nobody sees.
-# The audit lays every section out for real first.
-AXE_RUN = "(document.querySelectorAll('.land-group').forEach((s) => { s.style.contentVisibility = 'visible'; }), axe.run(document, %s))"
+# The audit lays every section out for real first. Likewise the bar of an open sub-list sticks on
+# top while scrolling (0.35): wherever the page stands, it covers whatever passes under it, which
+# axe counts as overlapping targets; focus scrolls clear of it (scroll-padding-top), checked apart.
+AXE_RUN = "(document.querySelectorAll('.land-group').forEach((s) => { s.style.contentVisibility = 'visible'; }), document.querySelectorAll('.list-cat > summary').forEach((s) => { s.style.position = 'static'; }), axe.run(document, %s))"
 
 
 def mock_api(url: str) -> dict:
@@ -281,7 +283,7 @@ def run(browser: Browser) -> None:
             set_priority(page, ride, "Incontournable")
         for ride in ["Dumbo the Flying Elephant", '"it\'s a small world"']:
             set_priority(page, ride, "Si possible")
-        expect(page.get_by_text("6 choix (attractions et spectacles), dont 4 incontournables.")).to_be_visible()
+        expect(page.get_by_text("6 choix (attractions, rencontres et spectacles), dont 4 incontournables.")).to_be_visible()
         group = page.get_by_role("radiogroup", name="Séance de Célébration à Arendelle")
         group.get_by_role("radio", name="14:00").check()
         expect(group.get_by_role("radio", name="14:00")).to_be_checked()
@@ -1264,7 +1266,7 @@ def run_free_time(browser: Browser) -> None:
 
     folds()
 
-    @scenario("Ma liste compacte : une attraction par ligne, jetons de priorité nommés, « Détails » à la demande (RGAA)")
+    @scenario("Ma liste compacte : une attraction par ligne, jetons de priorité nommés, « Détails » à la demande, sous-listes par parc repliables (RGAA)")
     def compact_list():
         tab(page, "Ma liste")
         ride = page.get_by_role("group", name="Big Thunder Mountain")
@@ -1290,6 +1292,38 @@ def run_free_time(browser: Browser) -> None:
         assert height <= 9000, f"Ma liste trop longue : {height} px"
         check_axe(page, "Ma liste compacte")
         shot(page, "44-liste-compacte")
+
+        # 0.35: park by park, attractions / character meets / shows, each folding on its own.
+        park = page.get_by_role("region", name="Disneyland Park")
+        meets = park.locator("details.list-cat-meet")
+        shows = park.locator("details.list-cat-show")
+        expect(park.locator("details.list-cat-ride > summary")).to_contain_text("Attractions")
+        expect(meets).not_to_have_attribute("open", "")
+        expect(shows).not_to_have_attribute("open", "")
+        expect(page.get_by_role("group", name="Meet Mickey Mouse")).to_have_count(0)
+        meets.locator("summary").click()
+        expect(page.get_by_role("group", name="Meet Mickey Mouse")).to_be_visible()
+        expect(page.get_by_role("group", name="Meet Mickey Mouse").locator(".item-meta")).to_contain_text("Rencontre")
+        # Done with the attractions: fold them; the list keeps the choice when one comes back.
+        park.locator("details.list-cat-ride > summary").click()
+        expect(page.get_by_role("group", name="Big Thunder Mountain")).to_have_count(0)
+        expect(park.locator("details.list-cat-ride > summary")).to_contain_text("1 dans ma liste")
+        tab(page, "Plan")
+        tab(page, "Ma liste")
+        expect(page.get_by_role("group", name="Big Thunder Mountain")).to_have_count(0)
+        expect(page.get_by_role("group", name="Meet Mickey Mouse")).to_be_visible()
+        # A search looks everywhere, folded or not, and leaves the folds as they were.
+        page.get_by_label("Rechercher une attraction").fill("thunder")
+        expect(page.get_by_role("group", name="Big Thunder Mountain")).to_be_visible()
+        page.get_by_label("Rechercher une attraction").fill("")
+        expect(page.get_by_role("group", name="Big Thunder Mountain")).to_have_count(0)
+        check_axe(page, "Ma liste par sous-listes")
+        # Keyboard: an item reached under the sticky bar is not hidden by it (WCAG 2.4.11).
+        page.get_by_role("group", name="Princess Pavilion").get_by_role("radio", name="Si possible", exact=True).focus()
+        bar = park.locator("details.list-cat-meet > summary").bounding_box()
+        token = page.get_by_role("group", name="Princess Pavilion").locator(".prio").bounding_box()
+        assert bar and token and token["y"] >= bar["y"] + bar["height"] - 1, (bar, token)
+        park.locator("details.list-cat-ride > summary").click()
         assert not [e for e in errors if "pageerror" in e], errors
 
     compact_list()

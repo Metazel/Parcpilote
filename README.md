@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.34.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.35.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -67,6 +67,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 ## Habillage et accessibilité
 
+- **Ma liste par parc et par sous-liste (0.35.0)** : pour chaque parc, trois sous-listes repliables : Attractions, Rencontres de personnages (reconnues à leur nom : « Meet… », « Rencontre avec… », « Pavillon des Princesses »…), Spectacles et événements. Chacune affiche son nombre de lieux et de choix ; seule la première est ouverte au départ, et le téléphone retient ce que le visiteur a ouvert ou replié. La barre d'une sous-liste ouverte reste en haut de l'écran pendant le défilement : un appui la replie. Une recherche ou un type cherche partout sans toucher aux plis.
 - **Ma liste compacte (0.34.0)** : une ligne par attraction (nom, attente, étiquettes) et trois jetons de priorité ✕ ☆ ★ ; le reste (nombre de fois, jour, « Préciser », avis récents, note) s'ouvre par « Détails ». Repas et « Avant d'y aller » repliés avec leur résumé, filtres sur deux lignes. Page deux fois moins longue (43 attractions : 13 300 → 6 800 px sur téléphone, cibles tactiles de 44 px gardées).
 - **Plein écran (0.33.2)** : installée sur l'écran d'accueil, l'application s'ouvre en plein écran (sans la barre d'état du téléphone) sur Android ; l'iPhone ne le permet pas et garde sa barre. L'heure reste affichée dans le bandeau du parc ; rien ne passe sous l'encoche de la caméra.
 - **Tout sur un écran (0.33.0)** :
@@ -148,7 +149,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 349 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 357 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 84 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |

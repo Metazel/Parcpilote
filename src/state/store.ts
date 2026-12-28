@@ -14,7 +14,7 @@ import { SHARE_MAX_WISHES, type SharedList } from '../data/share';
 import { type ExploitInput, exploits } from '../domain/exploits';
 import { SCORES_KEY } from '../games/scores';
 import { safeId } from '../data/validate';
-import { PEAK_WAIT, curatedParks, demoSnapshot } from '../data/demo';
+import { PEAK_WAIT, curatedParks, demoCatalog, demoSnapshot } from '../data/demo';
 import { DESTINATIONS, FEED_HEIGHTS, type DestinationDef, type DestinationId, destination } from '../data/destinations';
 import { FREE_VISIT_MIN, cachedCatalog, customPlaces, defParks, manualCatalog, manualSnapshot, withFreeVisits } from '../data/manual';
 import { type EntityFacts, type FetchFn, LiveDataError, type LiveBundle, type Opening, StructureCache, fetchEntityFacts, loadLive, nameFromSights, placeFromSights } from '../data/themeparks';
@@ -47,6 +47,7 @@ import {
   type Settings,
   STORAGE_KEY,
   GESTURE_KEY,
+  LIST_FOLDS_KEY,
   type StorageLike,
   emptyDay,
   loadState,
@@ -653,7 +654,7 @@ export class AppStore {
       settings = { ...settings, demoClock: { base, realBase: real, speed: 1 } };
       this.persist({ settings });
     }
-    this.set({ catalog: seedCatalog(), resort: { def: this.def, parks: curatedParks() }, data: { mode: 'demo', state: 'ok', message, fetchedAt: null } });
+    this.set({ catalog: demoCatalog(), resort: { def: this.def, parks: curatedParks() }, data: { mode: 'demo', state: 'ok', message, fetchedAt: null } });
     const now = this.clockNow();
     if (parkDateKey(now) !== this.state.persisted.day.dateKey) this.persist({ day: emptyDay(now) });
     this.set({ now });
@@ -2609,7 +2610,7 @@ export class AppStore {
    * cached park data). The caller reloads the page afterwards.
    */
   forgetAll(): void {
-    const keys = [STORAGE_KEY, GESTURE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), ...DESTINATIONS.map((d) => `${WAIT_MODEL_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    const keys = [STORAGE_KEY, GESTURE_KEY, LIST_FOLDS_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), ...DESTINATIONS.map((d) => `${WAIT_MODEL_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
     for (const k of keys) {
       try {
         this.deps.storage.removeItem(k);

@@ -2,12 +2,13 @@ import { useMemo, useState } from 'preact/hooks';
 import { childrenOf, joinNames, whoRides, whoRidesText } from '../../domain/children';
 import { normalizeName } from '../../data/catalog';
 import { forChildren, isGraded } from '../../data/forecast';
-import { RIDE_TYPES, RIDE_TYPE_SHORT, factsOf, type RideType } from '../../domain/rideFacts';
+import { LIST_CATEGORIES, LIST_CATEGORY_LABEL, RIDE_TYPES, RIDE_TYPE_SHORT, categoryOf, factsOf, type ListCategory, type RideType } from '../../domain/rideFacts';
+import { foldOpen, readFolds, saveFolds, withFold, type ListFolds } from '../listFolds';
 import { RideFactsEditor, RideFactsHint, RideFactsTags } from '../components/RideFacts';
 import { LiveCredit, NoteEditor, ParkFacts, RecentReviews, UsualTimes } from '../components/RideInsights';
 import { MAX_REPEATS, heightAllowed } from '../../domain/planner';
 import { MINUTE, formatHM, parkWallTime } from '../../domain/time';
-import type { Attraction, GroupProfile, ParkId, ParkInfo, Priority, Show } from '../../domain/types';
+import type { Attraction, GroupProfile, ParkId, Place, Priority, Show } from '../../domain/types';
 import { useAppState, useStore } from '../context';
 import { ExternalLink } from '../components/ExternalLink';
 import { MealPicker } from '../components/MealPicker';
@@ -462,30 +463,55 @@ export function ListScreen() {
   const graded = useMemo(() => isGraded(catalog), [catalog]);
   const smallest = persisted.profile?.smallestHeightCm ?? null;
 
-  const groups = useMemo(() => {
+  const [folds, setFolds] = useState<ListFolds>(() => readFolds());
+  const toggleFold = (parkId: ParkId, cat: ListCategory, first: ListCategory, open: boolean) => {
+    // The browser also reports the opening it does itself at first display: nothing to keep then.
+    if (foldOpen(folds, parkId, cat, first) === open) return;
+    const next = withFold(folds, parkId, cat, open);
+    setFolds(next);
+    saveFolds(next);
+  };
+
+  // Park by park, then attractions, character meets and shows, each cut by land.
+  const sections = useMemo(() => {
     const q = normalizeName(query);
-    const byLand = new Map<string, { park: ParkId; rides: Attraction[]; shows: Show[] }>();
+    const ids = parkIds.split(',');
+    const byPark = new Map<ParkId, Map<ListCategory, Map<string, Place[]>>>();
     for (const p of catalog.values()) {
       if (park !== 'all' && p.park !== park) continue;
-      if (!parkIds.split(',').includes(p.park)) continue;
+      if (!ids.includes(p.park)) continue;
       if (kids && graded && !forChildren(p, smallest)) continue;
       if (q && !normalizeName(p.name).includes(q)) continue;
-      if (type !== 'all' && (p.kind !== 'ride' || (factsOf(p)?.type ?? 'unknown') !== type)) continue;
-      const key = `${p.park}|${p.land}`;
-      let g = byLand.get(key);
-      if (!g) byLand.set(key, (g = { park: p.park, rides: [], shows: [] }));
-      if (p.kind === 'ride') g.rides.push(p);
-      else g.shows.push(p);
+      const cat = categoryOf(p);
+      if (type !== 'all' && (cat !== 'ride' || (factsOf(p)?.type ?? 'unknown') !== type)) continue;
+      let cats = byPark.get(p.park);
+      if (!cats) byPark.set(p.park, (cats = new Map()));
+      let lands = cats.get(cat);
+      if (!lands) cats.set(cat, (lands = new Map()));
+      let list = lands.get(p.land);
+      if (!list) lands.set(p.land, (list = []));
+      list.push(p);
     }
-    return [...byLand.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'));
+    return ids
+      .filter((id) => byPark.has(id))
+      .map((id) => {
+        const cats = byPark.get(id)!;
+        return {
+          park: id,
+          cats: LIST_CATEGORIES.filter((c) => cats.has(c)).map((c) => {
+            const lands = [...cats.get(c)!.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'));
+            return { cat: c, lands, places: lands.flatMap(([, l]) => l) };
+          }),
+        };
+      });
   }, [catalog, park, query, kids, graded, smallest, type, parkIds]);
 
   // Types present in this park, in the referential order, and rides still without one.
   const types = useMemo(() => {
     const seen = new Set<RideType | 'unknown'>();
-    for (const p of catalog.values()) if (p.kind === 'ride') seen.add(factsOf(p)?.type ?? 'unknown');
+    for (const p of catalog.values()) if (categoryOf(p) === 'ride') seen.add(factsOf(p)?.type ?? 'unknown');
     return {
-      known: RIDE_TYPES.filter((t) => seen.has(t)),
+      known: RIDE_TYPES.filter((t) => t !== 'meet' && seen.has(t)),
       unknown: seen.has('unknown'),
     };
   }, [catalog]);
@@ -499,6 +525,10 @@ export function ListScreen() {
     : persisted.wishes;
   const mustCount = mine.filter(([, p]) => p === 'must').length;
   const n = mine.length;
+  const chosen = new Set(mine.map(([id]) => id));
+  // A search or a type shows its results wherever they are, without changing the stored folds.
+  const searching = normalizeName(query) !== '' || type !== 'all';
+  const several = sections.length > 1 || parks.length > 1;
 
   return (
     <div>
@@ -520,7 +550,7 @@ export function ListScreen() {
       <p class="list-count">
         {n === 0
           ? 'Marquez ce que vous voulez faire : attractions, et spectacles à une séance choisie ou « au meilleur moment ». Les incontournables passent en priorité.'
-          : `${n} choix (attractions et spectacles)${dayVisit ? ' ce jour-là' : ''}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}
+          : `${n} choix (attractions, rencontres et spectacles)${dayVisit ? ' ce jour-là' : ''}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}
       </p>
       <p class="prio-legend" aria-hidden="true">
         <span>
@@ -598,24 +628,61 @@ export function ListScreen() {
         </p>
       )}
 
-      {groups.length === 0 && (
+      {sections.length === 0 && (
         <p class="muted">{catalog.size === 0 ? 'La liste du parc se charge ; si elle reste vide, ajoutez vous-même ce que vous voulez faire.' : 'Aucun résultat pour cette recherche.'}</p>
       )}
-      {groups.map(([key, g]) => (
-        <section key={key} class="land-group" aria-labelledby={`land-${key.replace(/[^a-z0-9]/gi, '-')}`}>
-          <h2 class={`land ${parkClass(parks, g.park)}`} id={`land-${key.replace(/[^a-z0-9]/gi, '-')}`}>
-            {landTitle(key.split('|')[1] ?? '', parks, g.park)}
-          </h2>
-          <div class="items">
-            {g.rides.map((r) => (
-              <RideItem key={r.id} ride={r} />
-            ))}
-            {g.shows.map((s) => (
-              <ShowItem key={s.id} show={s} dayKey={listDay} />
-            ))}
+      {sections.map((s) => {
+        const info = parks.find((p) => p.id === s.park);
+        const first = s.cats[0]!.cat;
+        const CatTitle = several ? 'h3' : 'h2';
+        const LandTitle = several ? 'h4' : 'h3';
+        const body = s.cats.map(({ cat, lands, places }) => {
+          const open = searching || foldOpen(folds, s.park, cat, first);
+          const id = `cat-${s.park}-${cat}`.replace(/[^a-z0-9-]/gi, '-');
+          const mineHere = places.filter((p) => chosen.has(p.id)).length;
+          return (
+            <details
+              key={cat}
+              class={`list-cat list-cat-${cat}`}
+              open={open}
+              onToggle={(e) => {
+                if (!searching) toggleFold(s.park, cat, first, (e.currentTarget as HTMLDetailsElement).open);
+              }}
+            >
+              <summary>
+                <CatTitle id={id} class="list-cat-title">
+                  {LIST_CATEGORY_LABEL[cat]}
+                </CatTitle>
+                <span class="list-cat-sum">
+                  {places.length}
+                  {mineHere > 0 && ` · ${mineHere} dans ma liste`}
+                </span>
+              </summary>
+              {open &&
+                lands.map(([land, list]) => (
+                  <section key={land} class="land-group" aria-label={`${LIST_CATEGORY_LABEL[cat]} : ${land || info?.name || s.park}`}>
+                    {(lands.length > 1 || land !== '') && <LandTitle class="land">{land || whereLabel(land, parks, s.park)}</LandTitle>}
+                    <div class="items">
+                      {list.map((p) => (p.kind === 'ride' ? <RideItem key={p.id} ride={p} /> : <ShowItem key={p.id} show={p} dayKey={listDay} />))}
+                    </div>
+                  </section>
+                ))}
+            </details>
+          );
+        });
+        return several ? (
+          <section key={s.park} class={`park-list ${parkClass(parks, s.park)}`} aria-labelledby={`park-${s.park}`}>
+            <h2 id={`park-${s.park}`} class="park-title">
+              {info?.name ?? s.park}
+            </h2>
+            {body}
+          </section>
+        ) : (
+          <div key={s.park} class="park-list">
+            {body}
           </div>
-        </section>
-      ))}
+        );
+      })}
       <AddPlace open={data.mode === 'manual' && catalog.size === 0} />
       <LiveCredit />
     </div>
@@ -631,13 +698,3 @@ function mealsSummary(profile: GroupProfile | null): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
-function landTitle(land: string, parks: readonly ParkInfo[], park: ParkId) {
-  const label = whereLabel(land, parks, park);
-  const extra = label.startsWith(`${land}, `) ? label.slice(land.length + 2) : null;
-  return (
-    <>
-      {land || label}
-      {extra && <span class="muted"> ({extra})</span>}
-    </>
-  );
-}
