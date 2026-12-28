@@ -1,4 +1,30 @@
 import { useRef, useState } from 'preact/hooks';
+import { GESTURE_KEY } from '../state/storage';
+
+/** Whether the visitor already used the gesture (the hint is then left out). */
+export function gestureKnown(storage: Pick<Storage, 'getItem'> | null = safeStorage()): boolean {
+  try {
+    return storage?.getItem(GESTURE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberGesture(): void {
+  try {
+    safeStorage()?.setItem(GESTURE_KEY, '1');
+  } catch {
+    // Private browsing: the hint simply stays.
+  }
+}
+
+function safeStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Swipe a card sideways to act (right: done, left: later). A shortcut only: every swipe has a
@@ -109,6 +135,7 @@ export function useSwipe<T extends HTMLElement>(onLeft: (() => void) | null, onR
         if (!s || s.id !== e.pointerId) return reset();
         const chosen = s.horizontal ? swipeSide(e.clientX - s.x, onLeft !== null, onRight !== null) : null;
         reset();
+        if (chosen) rememberGesture();
         if (chosen === 'right') onRight?.();
         if (chosen === 'left') onLeft?.();
       },

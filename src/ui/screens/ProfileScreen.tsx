@@ -9,6 +9,7 @@ import { DESTINATIONS, type DestinationDef } from '../../data/destinations';
 import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL } from '../format';
 import { ExternalLink } from '../components/ExternalLink';
 import { PrepareVisit } from '../components/PrepareVisit';
+import { Fold, Sub, unfoldTo } from '../components/Fold';
 import type { StyleSettings } from '../../domain/visitStyles';
 import type { Tab } from '../context';
 
@@ -37,6 +38,34 @@ interface Draft {
   /** Leaving time, "HH:MM", empty: until closing. */
   leaveAt: string;
   showArrival: GroupProfile['showArrival'];
+}
+
+/** « 3 personnes, dont 2 enfants (95 et 118 cm) »: the « Qui vient » section folded. */
+function whoSummary(d: Draft): string {
+  const size = Number(d.size);
+  const people = Number.isInteger(size) && size > 0 ? `${size} ${size > 1 ? 'personnes' : 'personne'}` : 'Nombre à préciser';
+  if (!d.hasChild) return people;
+  const heights = d.children.map((c) => Number(c.height)).filter((h) => Number.isInteger(h) && h > 0);
+  if (heights.length === 0) return `${people}, enfants à préciser`;
+  const cm = heights.length === 1 ? `${heights[0]} cm` : `${heights.slice(0, -1).join(', ')} et ${heights.at(-1)} cm`;
+  return `${people}, dont ${heights.length} ${heights.length > 1 ? 'enfants' : 'enfant'} (${cm})`;
+}
+
+/** Card, paid queue budget: the « Accès et files » section folded. */
+function accessSummary(d: Draft, disney: boolean): string {
+  const card = disney && d.priorityCard ? 'Carte de Priorité' : disney && d.easyAccess ? 'Carte Facilité' : 'Sans carte d’accès';
+  const budget = Number(d.budget);
+  const paid = d.priorityCard && disney ? null : Number.isFinite(budget) && budget > 0 ? `coupe-file jusqu’à ${budget} € par personne` : 'pas de coupe-file payant';
+  return paid ? `${card}, ${paid}` : card;
+}
+
+/** Pace and meals: the « Rythme de la journée » section folded. */
+function daySummary(d: Draft): string {
+  const pace = PACES.find((p) => p.value === d.pace)?.label ?? '';
+  const meals = (['lunch', 'dinner'] as const)
+    .filter((slot) => d.meals[slot].enabled)
+    .map((slot) => `${MEAL_SLOT_LABEL[slot].toLowerCase()} ${MEAL_MODE_LABEL[d.meals[slot].mode].toLowerCase()}${d.meals[slot].at ? ` vers ${d.meals[slot].at}` : ''}`);
+  return [`Marche : ${pace.toLowerCase()}`, d.stroller ? 'poussette' : null, ...meals, d.leaveAt ? `départ ${d.leaveAt}` : null].filter(Boolean).join(', ');
 }
 
 /** Members beyond the card party (holder + 4), who ride on their own. */
@@ -183,8 +212,7 @@ function DestinationPicker({ onboarding }: { onboarding: boolean }) {
   const def = resort.def;
   const mode = def.live ? 'Temps d’attente en direct quand le parc les publie.' : 'Mode estimé : attentes estimées, séances saisies par vous.';
   return (
-    <section class="form-section" aria-labelledby="sec-dest">
-      <h2 id="sec-dest">Parc visité</h2>
+    <Fold id="sec-dest" title="Parc visité" summary={def.name} open={onboarding}>
       <div class="field">
         <label for="destination">{onboarding ? 'Où allez-vous ?' : 'Destination'}</label>
         <select
@@ -212,7 +240,7 @@ function DestinationPicker({ onboarding }: { onboarding: boolean }) {
       <p>
         <ExternalLink href={def.site}>Site officiel de {def.name}</ExternalLink> : calendrier, horaires, programme et billets.
       </p>
-    </section>
+    </Fold>
   );
 }
 
@@ -328,10 +356,15 @@ function DataSettings() {
   const clock = persisted.settings.demoClock;
   const nextRide = plan?.steps.find((s) => s.kind === 'ride');
 
+  const summary = [
+    data.mode === 'demo' ? `Démonstration (${formatHM(now)})` : data.mode === 'manual' ? 'Attentes estimées' : 'Attentes en direct',
+    persisted.settings.useGps ? 'position du téléphone' : 'sans position',
+    persisted.settings.reminders ? 'rappels activés' : 'sans rappels',
+  ].join(', ');
+
   return (
-    <>
-      <section class="form-section" aria-labelledby="sec-data">
-      <h2 id="sec-data">Données</h2>
+    <Fold id="sec-app" title="Réglages de l’application" summary={summary}>
+      <Sub id="sec-data" title="Données">
       {resort.def.features.demo ? (
       <fieldset>
         <legend>Source des temps d'attente</legend>
@@ -358,7 +391,7 @@ function DataSettings() {
 
       {data.mode === 'demo' && clock && (
         <section class="panel" aria-labelledby="demo-title">
-          <h3 id="demo-title">Journée simulée</h3>
+          <h4 id="demo-title">Journée simulée</h4>
           <p class="hint">Les attentes, pannes et séances sont simulées avec les mêmes règles que le direct. Heure simulée : {formatHM(now)}.</p>
           <form
             class="row"
@@ -392,22 +425,20 @@ function DataSettings() {
           </button>
         </section>
       )}
-      </section>
+      </Sub>
 
-      <section class="form-section" aria-labelledby="sec-position">
-      <h2 id="sec-position">Position</h2>
+      <Sub id="sec-position" title="Position">
       <label class="toggle">
         <input type="checkbox" checked={persisted.settings.useGps} onChange={(e) => store.setUseGps((e.target as HTMLInputElement).checked)} />
         <span>Utiliser la position du téléphone dans les parcs</span>
       </label>
       <p class="hint">Traitée uniquement sur cet appareil. Sans elle, la position est celle de la dernière étape terminée. Position utilisée : {store.currentPosition().key === 'gps' ? 'celle du téléphone' : 'dernière étape terminée ou entrée du parc'}.</p>
 
-      </section>
+      </Sub>
 
       <Reminders />
 
-      <section class="form-section" aria-labelledby="sec-reset">
-      <h2 id="sec-reset">Journée</h2>
+      <Sub id="sec-reset" title="Journée">
       {confirmReset ? (
         <div class="row">
           <button
@@ -430,10 +461,9 @@ function DataSettings() {
         </button>
       )}
       <p class="hint">Efface les étapes faites, les séances et Premier Access enregistrés. Votre liste et votre groupe sont conservés.</p>
-      </section>
+      </Sub>
 
-      <section class="form-section" aria-labelledby="sec-a11y">
-        <h2 id="sec-a11y">Accessibilité</h2>
+      <Sub id="sec-a11y" title="Accessibilité">
         <p>
           L'application suit le référentiel général d'amélioration de l'accessibilité (RGAA 4.1) : navigation complète au clavier, liens d'évitement, contrastes
           renforcés, texte agrandissable jusqu'à 200 %, affichage sans défilement horizontal dès 320 pixels de large, thème sombre, animations désactivées si
@@ -443,8 +473,8 @@ function DataSettings() {
           Conformité non auditée : ces points sont vérifiés par des tests automatisés à chaque version, sans audit RGAA indépendant. Pour signaler une difficulté,
           ouvrez une demande sur le <ExternalLink href="https://github.com/Metazel/Parcpilote/issues">dépôt du projet</ExternalLink>.
         </p>
-      </section>
-    </>
+      </Sub>
+    </Fold>
   );
 }
 
@@ -497,8 +527,10 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
     if (!profile) {
       const list: FieldProblem[] = found.length > 0 ? found : [{ field: 'size', text: 'Vérifiez les valeurs saisies.' }];
       setErrors(list);
-      // Focus the first field to correct (RGAA 11.10).
-      document.getElementById(fieldId(list[0]!.field))?.focus();
+      // Focus the first field to correct (RGAA 11.10), opening its folded section first.
+      const field = document.getElementById(fieldId(list[0]!.field));
+      unfoldTo(field);
+      field?.focus();
       return;
     }
     setErrors([]);
@@ -529,8 +561,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
           </div>
         )}
 
-        <section class="form-section" aria-labelledby="sec-who">
-          <h2 id="sec-who">Qui vient</h2>
+        <Fold id="sec-who" title="Qui vient" summary={whoSummary(draft)} open={onboarding}>
           <div class="field">
             <label for="size">Nombre de personnes</label>
             <input
@@ -616,10 +647,9 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
               Dans Maintenant, « Escapade des grands » : vous choisissez qui part, l’application propose les attractions possibles, l’heure de retour et le lieu de rendez-vous.
             </p>
           )}
-        </section>
+        </Fold>
 
-        <section class="form-section" aria-labelledby="sec-access">
-          <h2 id="sec-access">Accès et files</h2>
+        <Fold id="sec-access" title="Accès et files" summary={accessSummary(draft, features.easyAccess)} open={false}>
           {features.easyAccess ? (
           <>
           <fieldset class="access-card">
@@ -703,10 +733,9 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
             </span>
             <FieldError id="budget-error" text={errorOf('budget')} />
           </div>
-        </section>
+        </Fold>
 
-        <section class="form-section" aria-labelledby="sec-day">
-          <h2 id="sec-day">Rythme de la journée</h2>
+        <Fold id="sec-day" title="Rythme de la journée" summary={daySummary(draft)}>
           {parks.length > 1 && (
             <fieldset>
               <legend>Parc de départ</legend>
@@ -783,7 +812,7 @@ export function ProfileScreen({ onboarding, onDone, go = null }: { onboarding: b
               onChange={(meal) => set('meals', { ...draft.meals, [slot]: meal })}
             />
           ))}
-        </section>
+        </Fold>
 
         <div class="form-submit">
           <button class="btn btn-primary" type="submit">
@@ -834,8 +863,7 @@ function Reminders() {
     );
   };
   return (
-    <section class="form-section" aria-labelledby="sec-reminders">
-      <h2 id="sec-reminders">Rappels</h2>
+    <Sub id="sec-reminders" title="Rappels">
       <label class="toggle">
         <input type="checkbox" checked={persisted.settings.reminders} onChange={(e) => void toggle((e.target as HTMLInputElement).checked)} />
         <span>Vibrer et notifier quand il est temps de partir</span>
@@ -847,7 +875,7 @@ function Reminders() {
       <p class="hint" role="status">
         {note}
       </p>
-    </section>
+    </Sub>
   );
 }
 

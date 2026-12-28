@@ -3,8 +3,9 @@ import type { GeoPoint, Place, Poi, PoiKind, Position } from '../../domain/types
 import type { DrawnRoute } from '../../state/store';
 import { MapView, type MapLine, type MapMarker, type MapStop } from '../components/MapView';
 import { useAppState, useStore } from '../context';
-import { POI_LABEL, SERVICE_LABEL, liveLabel, minutes, parkShort, stepTitle, waitBand, whereLabel } from '../format';
+import { POI_LABEL, SERVICE_LABEL, liveLabel, minutes, parkShort, stepTitle, waitBand, waitTag, whereLabel } from '../format';
 import { ExternalLink } from '../components/ExternalLink';
+import { Fold } from '../components/Fold';
 import { ago } from '../components/Groups';
 import type { GroupStatus } from '../../data/groups';
 import { formatHM } from '../../domain/time';
@@ -70,6 +71,15 @@ interface Leg {
   readonly route: DrawnRoute;
 }
 
+/** Closes the card over the map (the place stays on the map). */
+function SheetClose({ onClose }: { onClose: () => void }) {
+  return (
+    <button class="sheet-close" type="button" onClick={onClose} aria-label="Fermer la fiche">
+      <span aria-hidden="true">×</span>
+    </button>
+  );
+}
+
 export function MapScreen({ report }: { report: (id: string) => void }) {
   const store = useStore();
   const state = useAppState();
@@ -80,8 +90,34 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
   const [focusId, setFocusId] = useState<string | null>(state.mapFocus);
   const [nearKind, setNearKind] = useState<NearbyKind>('toilets');
   const [fitKey, setFitKeyState] = useState(state.mapFocus ? `focus-${state.mapFocus}` : 'initial');
+  // A miniature by default, so the lists stay in view; full screen on a tap, or on arrival for a route.
+  const [big, setBigState] = useState(state.mapFocus !== null);
+  const expandBtn = useRef<HTMLButtonElement>(null);
+  const shrinkBtn = useRef<HTMLButtonElement>(null);
+  const setBig = (on: boolean) => {
+    setBigState(on);
+    // Keyboard users follow the map: to its « Réduire » button, then back to the miniature.
+    requestAnimationFrame(() => (on ? shrinkBtn.current : expandBtn.current)?.focus({ preventScroll: true }));
+  };
   useEffect(() => {
-    if (state.mapFocus) store.setMapFocus(null);
+    if (!big) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBig(false);
+    };
+    // A link just opened (a list, a group's news, a meeting): its offer shows above, the map makes way.
+    const onLink = () => setBigState(false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', onLink);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('hashchange', onLink);
+    };
+  }, [big]);
+  // A place asked from elsewhere (« Un besoin ? », the toilets button), even with the map open.
+  useEffect(() => {
+    if (!state.mapFocus) return;
+    showRoute(state.mapFocus);
+    store.setMapFocus(null);
   }, [state.mapFocus, store]);
   const fitSeq = useRef(0);
   /** Each framing request gets a unique key, so repeating the same action re-frames. */
@@ -128,7 +164,9 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
     const out: MapMarker[] = [];
     for (const p of places) {
       if (p.kind === 'ride' && layersOn.has('rides')) {
-        out.push({ id: p.id, lat: p.lat, lon: p.lon, radius: 7, className: `mk mk-ride mk-${waitBand(snapshot?.attractions[p.id])}${wishes.has(p.id) ? ' mk-wish' : ''}` });
+        const live = snapshot?.attractions[p.id];
+        const label = wishes.has(p.id) ? waitTag(live) : null;
+        out.push({ id: p.id, lat: p.lat, lon: p.lon, radius: 7, className: `mk mk-ride mk-${waitBand(live)}${wishes.has(p.id) ? ' mk-wish' : ''}`, ...(label ? { label } : {}) });
       } else if (p.kind === 'show' && layersOn.has('shows')) {
         out.push({ id: p.id, lat: p.lat, lon: p.lon, radius: 6, className: 'mk mk-show' });
       }
@@ -164,13 +202,20 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
   }, [nearKind, places, pois, snapshot, here.key, here.lat, here.lon, graph, store]);
 
   const sel = selected ? findPoint(selected) : undefined;
+  const shortest = places
+    .filter((p) => p.kind === 'ride')
+    .map((p) => ({ p, live: snapshot?.attractions[p.id] }))
+    .filter(({ live }) => live?.status === 'OPERATING' && live.standby !== null)
+    .sort((a, b) => a.live!.standby! - b.live!.standby!)[0];
   const showRoute = (id: string) => {
+    setBig(true);
     setFocusId(id);
     setSelected(id);
     setFitKey(`focus-${id}`);
   };
 
   const locate = () => {
+    setBig(true);
     if (!persisted.settings.useGps) store.setUseGps(true);
     if (gps) setFitKey('me');
     else setLocating(true);
@@ -186,12 +231,16 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
 
   return (
     <div>
+      <div class="map-head">
       <h1>Carte</h1>
       <div class="row map-tools">
         <button class="btn btn-small" type="button" onClick={locate}>
           {gps ? 'Recentrer sur moi' : locating ? 'Localisation…' : 'Me localiser'}
         </button>
-        <button class="btn btn-small" type="button" disabled={legs.length === 0} onClick={() => setFitKey('circuit')}>
+        <button class="btn btn-small" type="button" disabled={legs.length === 0} onClick={() => {
+            setBig(true);
+            setFitKey('circuit');
+          }}>
           Voir le circuit
         </button>
         {focusRoute && (
@@ -200,7 +249,36 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
           </button>
         )}
       </div>
+      </div>
 
+      {big && <div class="map-backdrop" aria-hidden="true" onClick={() => setBig(false)} />}
+      <div class={`map-stage${big ? ' map-big' : ''}`}>
+      {big && (
+        <div class="map-bar">
+          <fieldset class="layers">
+          <legend class="visually-hidden">Afficher sur la carte</legend>
+          {LAYERS.map((l) => (
+            <label key={l.id} class={`toggle layer-${l.id}`}>
+              <input
+                type="checkbox"
+                checked={layersOn.has(l.id)}
+                onChange={(e) => {
+                  const next = new Set(layersOn);
+                  if ((e.target as HTMLInputElement).checked) next.add(l.id);
+                  else next.delete(l.id);
+                  setLayersOn(next);
+                }}
+              />
+              <span class="swatch" aria-hidden="true" />
+              <span>{l.label}</span>
+            </label>
+          ))}
+        </fieldset>
+          <button ref={shrinkBtn} class="btn btn-small map-shrink" type="button" onClick={() => setBig(false)}>
+            Réduire la carte
+          </button>
+        </div>
+      )}
       <MapView
         center={here}
         markers={markers}
@@ -212,34 +290,18 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         fallbackNetwork={graph ? fallbackNetwork : null}
         fit={fit}
         fitKey={fitKey}
+        interactive={big}
+        bottomInset={big && sel ? 190 : 0}
       />
+      {!big && (
+        <button ref={expandBtn} class="map-expand" type="button" onClick={() => setBig(true)}>
+          <span>Toucher pour agrandir la carte</span>
+        </button>
+      )}
 
-      <fieldset class="layers">
-        <legend class="visually-hidden">Afficher sur la carte</legend>
-        {LAYERS.map((l) => (
-          <label key={l.id} class={`toggle layer-${l.id}`}>
-            <input
-              type="checkbox"
-              checked={layersOn.has(l.id)}
-              onChange={(e) => {
-                const next = new Set(layersOn);
-                if ((e.target as HTMLInputElement).checked) next.add(l.id);
-                else next.delete(l.id);
-                setLayersOn(next);
-              }}
-            />
-            <span class="swatch" aria-hidden="true" />
-            <span>{l.label}</span>
-          </label>
-        ))}
-      </fieldset>
-      <p class="hint">
-        {gps ? `Position du téléphone${gpsAccuracyM ? `, précision ${gpsAccuracyM} m` : ''}.` : 'Position estimée : dernière étape terminée ou entrée du parc.'}{' '}
-        {osm.status === 'ok' ? 'Trajets calculés sur les allées OpenStreetMap.' : osm.status === 'loading' ? 'Chargement des allées…' : 'Allées non disponibles : trajets estimés à vol d’oiseau.'}
-      </p>
-
-      {sel && 'group' in sel && (
-        <section class="panel" aria-live="polite" aria-labelledby="sel-title">
+      {big && sel && 'group' in sel && (
+        <section class="panel map-sheet" aria-live="polite" aria-labelledby="sel-title">
+          <SheetClose onClose={() => setSelected(null)} />
           <h2 id="sel-title">{sel.name}</h2>
           <p class="muted">
             {sel.group.place.label}, {ago(sel.group.at, now)} (message de {formatHM(sel.group.at)}).
@@ -252,19 +314,22 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         </section>
       )}
 
-      {sel && !('group' in sel) && (
-        <section class="panel" aria-live="polite" aria-labelledby="sel-title">
+      {big && sel && !('group' in sel) && (
+        <section class="panel map-sheet" aria-live="polite" aria-labelledby="sel-title">
+          <SheetClose onClose={() => setSelected(null)} />
           <h2 id="sel-title">{sel.name}</h2>
           <p class="muted">
             {'kind' in sel && (sel.kind === 'ride' || sel.kind === 'show')
               ? `${whereLabel(sel.land, resort.parks, sel.park)}${sel.kind === 'ride' ? ` : ${liveLabel(snapshot?.attractions[sel.id])}` : ''}`
               : `${POI_LABEL[(sel as Poi).kind]}${(sel as Poi).service ? ` ${SERVICE_LABEL[(sel as Poi).service!]}` : ''}, ${parkShort(resort.parks, (sel as Poi).park)}${(sel as Poi).outside ? ', hors du parc' : ''}${(sel as Poi).source === 'official' ? ', liste officielle' : (sel as Poi).source === 'osm' ? ', OpenStreetMap' : ''}`}
           </p>
-          {focusId === sel.id && focusRoute && <p>À pied depuis votre position : {describe(focusRoute, focusMin)}.</p>}
+          {focusId === sel.id && focusRoute && <p class="sheet-route">À pied depuis votre position : {describe(focusRoute, focusMin)}.</p>}
           <div class="row">
-            <button class="btn btn-small" type="button" onClick={() => showRoute(sel.id)}>
-              Itinéraire depuis ma position
-            </button>
+            {!(focusId === sel.id && focusRoute) && (
+              <button class="btn btn-small" type="button" onClick={() => showRoute(sel.id)}>
+                Itinéraire depuis ma position
+              </button>
+            )}
             {'kind' in sel && sel.kind === 'ride' && (
               <button class="btn btn-quiet btn-small" type="button" onClick={() => store.setWish(sel.id, wishes.has(sel.id) ? null : 'nice')}>
                 {wishes.has(sel.id) ? 'Retirer de ma liste' : 'Ajouter à ma liste'}
@@ -285,7 +350,13 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         </section>
       )}
 
-      <h2>À proximité</h2>
+      </div>
+      <p class="hint">
+        {gps ? `Position du téléphone${gpsAccuracyM ? `, précision ${gpsAccuracyM} m` : ''}.` : 'Position estimée : dernière étape terminée ou entrée du parc.'}{' '}
+        {osm.status === 'ok' ? 'Trajets calculés sur les allées OpenStreetMap.' : osm.status === 'loading' ? 'Chargement des allées…' : 'Allées non disponibles : trajets estimés à vol d’oiseau.'}
+      </p>
+
+      <Fold id="map-near" title="À proximité" class="map-fold" open summary={nearby[0] ? `${NEARBY.find((k) => k.id === nearKind)?.label ?? ''} : ${nearby[0].name}, ${minutes(nearby[0].min)} à pied` : null}>
       <div class="segmented" role="radiogroup" aria-label="Type de lieu à proximité">
         {NEARBY.map((k) => (
           <label key={k.id}>
@@ -314,9 +385,10 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
         </ul>
       )}
 
+      </Fold>
+
       {legs.length > 0 && (
-        <>
-          <h2>Circuit du jour</h2>
+        <Fold id="map-circuit" title="Circuit du jour" class="map-fold" summary={`${legs.length} ${legs.length > 1 ? 'étapes' : 'étape'} ; prochaine : ${legs[0]!.name}, ${minutes(legs[0]!.walkMin)} à pied`}>
           <ol class="legs">
             {legs.map((l, i) => (
               <li key={`${l.targetId}-${l.n}`}>
@@ -327,16 +399,19 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
                   <strong>{l.name}</strong>
                   <span class="muted"> {describe(l.route, l.walkMin)}</span>
                 </span>
-                <button class="btn btn-quiet btn-small" type="button" onClick={() => setFitKey(`leg-${i}`)} aria-label={`Voir le trajet vers ${l.name} sur la carte`}>
+                <button class="btn btn-quiet btn-small" type="button" onClick={() => {
+                    setBig(true);
+                    setFitKey(`leg-${i}`);
+                  }} aria-label={`Voir le trajet vers ${l.name} sur la carte`}>
                   Voir
                 </button>
               </li>
             ))}
           </ol>
-        </>
+        </Fold>
       )}
 
-      <h2>Attentes en ce moment</h2>
+      <Fold id="map-waits" title="Attentes en ce moment" class="map-fold" summary={shortest ? `La plus courte : ${shortest.p.name}, ${shortest.live!.standby} min` : null}>
       <ul class="waits">
         {places
           .filter((p) => p.kind === 'ride')
@@ -351,6 +426,7 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
             </li>
           ))}
       </ul>
+      </Fold>
       <p class="footer-note">
         Fond de carte, allées, toilettes et points de restauration : © contributeurs <ExternalLink href="https://www.openstreetmap.org/copyright">OpenStreetMap</ExternalLink> (ODbL). Le serveur de tuiles voit la zone de carte affichée, jamais votre position.
       </p>

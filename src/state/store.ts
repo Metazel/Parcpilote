@@ -46,6 +46,7 @@ import {
   type PlannedVisit,
   type Settings,
   STORAGE_KEY,
+  GESTURE_KEY,
   type StorageLike,
   emptyDay,
   loadState,
@@ -2608,7 +2609,7 @@ export class AppStore {
    * cached park data). The caller reloads the page afterwards.
    */
   forgetAll(): void {
-    const keys = [STORAGE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), ...DESTINATIONS.map((d) => `${WAIT_MODEL_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
+    const keys = [STORAGE_KEY, GESTURE_KEY, SCORES_KEY, VISITOR_FACTS_KEY, FEED_FACTS_KEY, ...DESTINATIONS.map((d) => `${OSM_CACHE_PREFIX}${d.id}`), ...DESTINATIONS.map((d) => `${WAIT_MODEL_PREFIX}${d.id}`), 'parcpilote:osm:v2', 'parcpilote:osm'];
     for (const k of keys) {
       try {
         this.deps.storage.removeItem(k);

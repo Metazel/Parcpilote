@@ -127,3 +127,11 @@ export function dayShort(dateKey: string): string {
 export function clockOf(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 }
+
+/** The wait drawn on the map for a ride of the list: « 25 min », « panne », or nothing. */
+export function waitTag(live: { status: string; standby: number | null } | undefined): string | null {
+  if (!live) return null;
+  if (live.status === 'DOWN') return 'panne';
+  if (live.status !== 'OPERATING' || live.standby === null) return null;
+  return `${Math.max(0, Math.min(999, Math.round(live.standby)))} min`;
+}

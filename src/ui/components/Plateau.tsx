@@ -40,45 +40,41 @@ export function boardText(b: Board): string {
   return parts.join(' ; ');
 }
 
-/** Progress of the day, as a strip of squares with the pawn on the next one. */
+/** Progress of the day on one line: the square, a strip with the pawn, the must-dos, the board. */
 export function DayGauge({ board, onOpen }: { board: Board; onOpen: () => void }) {
   if (board.total === 0) return null;
-  const strip = Math.min(board.total, 14);
+  const strip = Math.min(board.total, 10);
   // Window of the strip around the pawn.
   const first = Math.max(0, Math.min(board.done - 3, board.total - strip));
   const pos = board.here === null ? board.total : board.done;
   const finished = board.here === null;
   return (
     <section class="gauge" aria-labelledby="gauge-title">
-      <div class="gauge-head">
-        <h2 id="gauge-title" class="gauge-title">
-          {finished ? 'Terminé !' : `Case ${board.done + 1} sur ${board.total}`}
-        </h2>
-        <div class="gauge-end-row">
-          {board.mustTotal > 0 && (
-            <p class="gauge-must">
-              <span aria-hidden="true">★</span> {board.mustDone}/{board.mustTotal}
-              <span class="visually-hidden"> incontournables faits</span>
-            </p>
-          )}
-          <button class="chip" type="button" onClick={onOpen}>
-            Plateau<span class="visually-hidden"> : voir tout le plateau du jour</span>
-          </button>
-        </div>
-      </div>
+      <h2 id="gauge-title" class="gauge-title">
+        {finished ? 'Terminé !' : `Case ${board.done + 1} sur ${board.total}`}
+      </h2>
       <ol class="gauge-strip" aria-hidden="true">
         {Array.from({ length: strip }, (_, k) => {
           const i = first + k;
           const state = i < pos ? 'done' : i === pos ? 'here' : 'ahead';
           return (
             <li key={i} class={`gauge-sq gauge-${state}`}>
-              {state === 'here' && <Pawn size={26} />}
+              {state === 'here' && <Pawn size={22} />}
             </li>
           );
         })}
-        <li class={`gauge-sq gauge-end${finished ? ' gauge-here' : ''}`}>{finished ? <Pawn size={26} /> : <Flag />}</li>
+        <li class={`gauge-sq gauge-end${finished ? ' gauge-here' : ''}`}>{finished ? <Pawn size={22} /> : <Flag />}</li>
       </ol>
+      {board.mustTotal > 0 && (
+        <p class="gauge-must">
+          <span aria-hidden="true">★</span> {board.mustDone}/{board.mustTotal}
+          <span class="visually-hidden"> incontournables faits</span>
+        </p>
+      )}
       <p class="visually-hidden">{boardText(board)}.</p>
+      <button class="chip" type="button" onClick={onOpen}>
+        Plateau<span class="visually-hidden"> : voir tout le plateau du jour</span>
+      </button>
     </section>
   );
 }

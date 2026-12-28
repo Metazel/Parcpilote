@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { Fold } from './Fold';
 import type { ParkId } from '../../domain/types';
 import type { PlannedVisit } from '../../state/storage';
 import { type Tab, useAppState, useStore } from '../context';
@@ -38,8 +39,14 @@ export function PrepareVisit({ go, hooks = { smallestHeightCm: null, onSettings:
   };
 
   return (
-    <section class="form-section prepare-visit" aria-labelledby="sec-prepare">
-      <h2 id="sec-prepare">Préparer la visite</h2>
+    <Fold
+      id="sec-prepare"
+      title="Préparer la visite"
+      class="prepare-visit"
+      summary={days.length === 0 ? 'Pour une visite à venir' : `${days.length} ${days.length > 1 ? 'journées préparées' : 'journée préparée'} : ${days.map((v) => dayShort(v.dateKey)).join(', ')}`}
+    >
+      <details class="how">
+        <summary>Comment ça marche ?</summary>
       <p>Une visite aujourd’hui ne demande rien de plus : le plan suit les attentes en direct. Pour une visite à venir, d’un jour ou de plusieurs :</p>
       <ol class="prepare-steps">
         <li>
@@ -59,6 +66,7 @@ export function PrepareVisit({ go, hooks = { smallestHeightCm: null, onSettings:
           <strong>Le jour J</strong> : à l’entrée, ParcPilote propose de commencer ; le plan suit alors les attentes et les vraies séances du jour.
         </li>
       </ol>
+      </details>
       {days.length === 0 && (
         <details class="day-style">
           <summary>Choisir un profil de visite</summary>
@@ -95,7 +103,7 @@ export function PrepareVisit({ go, hooks = { smallestHeightCm: null, onSettings:
           )}
         </form>
       )}
-    </section>
+    </Fold>
   );
 }
 
