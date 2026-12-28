@@ -104,15 +104,14 @@ export function MapScreen({ report }: { report: (id: string) => void }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setBig(false);
     };
-    // A link just opened (a list, a group's news, a meeting): its offer shows above, the map makes way.
-    const onLink = () => setBigState(false);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('hashchange', onLink);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('hashchange', onLink);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [big]);
+  // A link just opened (a list, a meeting, another park): its offer shows above, the map makes way.
+  const offer = state.pendingShare !== null || state.pendingMeeting !== null || state.pendingPark !== null;
+  useEffect(() => {
+    if (offer) setBigState(false);
+  }, [offer]);
   // A place asked from elsewhere (« Un besoin ? », the toilets button), even with the map open.
   useEffect(() => {
     if (!state.mapFocus) return;
