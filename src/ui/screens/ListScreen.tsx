@@ -7,19 +7,24 @@ import { RideFactsEditor, RideFactsHint, RideFactsTags } from '../components/Rid
 import { LiveCredit, NoteEditor, ParkFacts, RecentReviews, UsualTimes } from '../components/RideInsights';
 import { MAX_REPEATS, heightAllowed } from '../../domain/planner';
 import { MINUTE, formatHM, parkWallTime } from '../../domain/time';
-import type { Attraction, ParkId, ParkInfo, Priority, Show } from '../../domain/types';
+import type { Attraction, GroupProfile, ParkId, ParkInfo, Priority, Show } from '../../domain/types';
 import { useAppState, useStore } from '../context';
 import { ExternalLink } from '../components/ExternalLink';
 import { MealPicker } from '../components/MealPicker';
 import { ProgrammeImport } from '../components/ProgrammeImport';
 import { ShareButton } from '../components/ShareButton';
 import { listLink, listText } from '../sharePlan';
-import { clockOf, dayShort, liveLabel, parkClass, whereLabel, waitBand } from '../format';
+import { MEAL_MODE_LABEL, MEAL_SLOT_LABEL, clockOf, dayShort, liveLabel, parkClass, whereLabel, waitBand } from '../format';
+import { Fold } from '../components/Fold';
 
 type ParkFilter = 'all' | ParkId;
 type TypeFilter = 'all' | RideType | 'unknown';
 
-const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string; mark: string }> = [
+const PRIORITY_OPTIONS: ReadonlyArray<{
+  value: Priority | 'none';
+  label: string;
+  mark: string;
+}> = [
   { value: 'none', label: 'Non', mark: '✕' },
   { value: 'nice', label: 'Si possible', mark: '☆' },
   { value: 'must', label: 'Incontournable', mark: '★' },
@@ -44,52 +49,62 @@ function RideItem({ ride }: { ride: Attraction }) {
   const doneTimes = persisted.day.done.filter((id) => id === ride.id).length;
   const facts = factsOf(ride);
 
+  const pickable = allowed || forBigs;
+
   return (
-    <fieldset class={`item item-${current}`}>
+    <fieldset class={`item item-${current} item-row`}>
       <legend>{ride.name}</legend>
+      {pickable ? (
+        <div class="segmented joined prio prio-icons" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
+          {PRIORITY_OPTIONS.map((o) => (
+            <label key={o.value} title={o.label}>
+              <input type="radio" name={name} value={o.value} checked={current === o.value} onChange={() => store.setWish(ride.id, o.value === 'none' ? null : o.value)} />
+              <span class={`prio-${o.value}`}>
+                <b class="prio-mark" aria-hidden="true">
+                  {o.mark}
+                </b>
+                <span class="visually-hidden">{o.label}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <p class="item-off">Dès {ride.minHeightCm} cm</p>
+      )}
       <div class="item-meta">
         <span class={`wait-pill wait-${band}`}>{liveLabel(live)}</span>
         <RideFactsTags facts={facts} />
         {ride.singleRider && <span class="tag">Single Rider</span>}
         {ride.premierAccess && <span class="tag">Premier Access</span>}
         {doneTimes > 0 && <span class="tag">Faite{doneTimes > 1 ? ` ${doneTimes} fois` : ''}</span>}
+        {current !== 'none' && times > 1 && <span class="tag">{times} fois</span>}
       </div>
-      <RemoveCustom id={ride.id} name={ride.name} />
-      {freeVisit && (
-        <p class="hint">
-          Visite libre, environ {ride.durationMin} min, sans séance : planifiée comme une attraction, attente estimée et corrigeable.{' '}
-          <button type="button" class="btn btn-quiet btn-small" onClick={() => store.setFreeVisit(ride.id, false)}>
-            Il y a des séances<span class="visually-hidden"> : {ride.name}</span>
-          </button>
-        </p>
-      )}
-      <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} withAdultShown={whoLine !== null} />
-      {whoLine && (allowed || forBigs) && <p class="hint who-rides">{whoLine}</p>}
-      <UsualTimes id={ride.id} />
+      {whoLine && pickable && <p class="hint who-rides">{whoLine}</p>}
       {forBigs && <p class="hint escape-hint">Hors du plan du groupe : en escapade pendant que le groupe continue (écran Maintenant).</p>}
-      {allowed || forBigs ? (
-        <>
-        <div class="segmented joined prio" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
-          {PRIORITY_OPTIONS.map((o) => (
-            <label key={o.value}>
-              <input
-                type="radio"
-                name={name}
-                value={o.value}
-                checked={current === o.value}
-                onChange={() => store.setWish(ride.id, o.value === 'none' ? null : o.value)}
-              />
-              <span class={`prio-${o.value}`}>
-                <b class="prio-mark" aria-hidden="true">
-                  {o.mark}
-                </b>
-                {o.label}
-              </span>
-            </label>
-          ))}
-        </div>
-        {current !== 'none' && <DayOfPlace id={ride.id} name={ride.name} />}
-        {current !== 'none' && (
+      <details class="item-more">
+        <summary>
+          Détails<span class="visually-hidden"> : {ride.name}</span>
+        </summary>
+        {!pickable && (
+          <p class="hint">
+            Réservée aux personnes d'au moins {ride.minHeightCm} cm
+            {who.cannot.length > 0 && children.length > 1 ? ` (pas pour ${joinNames(who.cannot)})` : ''} : retirée selon le profil du groupe.
+          </p>
+        )}
+        <RemoveCustom id={ride.id} name={ride.name} />
+        {freeVisit && (
+          <p class="hint">
+            Visite libre, environ {ride.durationMin} min, sans séance : planifiée comme une attraction, attente estimée et corrigeable.{' '}
+            <button type="button" class="btn btn-quiet btn-small" onClick={() => store.setFreeVisit(ride.id, false)}>
+              Il y a des séances
+              <span class="visually-hidden"> : {ride.name}</span>
+            </button>
+          </p>
+        )}
+        <RideFactsHint facts={facts} smallest={profile?.smallestHeightCm ?? null} withAdultShown={whoLine !== null} />
+        <UsualTimes id={ride.id} />
+        {pickable && current !== 'none' && <DayOfPlace id={ride.id} name={ride.name} />}
+        {pickable && current !== 'none' && (
           <div class="field field-inline">
             <label for={`times-${ride.id}`}>Nombre de fois dans la journée</label>
             <select id={`times-${ride.id}`} value={String(times)} onChange={(e) => store.setRepeat(ride.id, Number((e.target as HTMLSelectElement).value))}>
@@ -101,17 +116,12 @@ function RideItem({ ride }: { ride: Attraction }) {
             </select>
           </div>
         )}
-        </>
-      ) : (
-        <p class="hint">
-          Réservée aux personnes d'au moins {ride.minHeightCm} cm{who.cannot.length > 0 && children.length > 1 ? ` (pas pour ${joinNames(who.cannot)})` : ''} : retirée selon le profil du groupe.
-        </p>
-      )}
-      <RideFactsEditor ride={ride} facts={facts} />
-      <div class="row item-tools">
-        <RecentReviews name={ride.name} park={resort.def.name} />
-        <NoteEditor id={ride.id} name={ride.name} />
-      </div>
+        <RideFactsEditor ride={ride} facts={facts} />
+        <div class="row item-tools">
+          <RecentReviews name={ride.name} park={resort.def.name} />
+          <NoteEditor id={ride.id} name={ride.name} />
+        </div>
+      </details>
     </fieldset>
   );
 }
@@ -160,7 +170,19 @@ function DayOfPlace({ id, name }: { id: string; name: string }) {
 }
 
 /** Sessions the visitor types (programme of the day, official app): added, listed, removed. */
-function SessionsForm({ show, label, list, onAdd, onRemove }: { show: Show; label: string; list: ReadonlyArray<{ value: number; text: string }>; onAdd: (min: number) => boolean; onRemove: (value: number) => void }) {
+function SessionsForm({
+  show,
+  label,
+  list,
+  onAdd,
+  onRemove,
+}: {
+  show: Show;
+  label: string;
+  list: ReadonlyArray<{ value: number; text: string }>;
+  onAdd: (min: number) => boolean;
+  onRemove: (value: number) => void;
+}) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const inputId = `session-${show.id}`;
@@ -228,7 +250,11 @@ function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
   const typedMins = dayKey ? store.daySessions(dayKey, show.id).typed : [];
   const sessions: Array<{ value: number; text: string; past: boolean }> =
     dayKey === null
-      ? (snapshot?.showtimes[show.id] ?? []).map((t) => ({ value: t, text: formatHM(t), past: t - show.arriveBeforeMin.low * MINUTE < now }))
+      ? (snapshot?.showtimes[show.id] ?? []).map((t) => ({
+          value: t,
+          text: formatHM(t),
+          past: t - show.arriveBeforeMin.low * MINUTE < now,
+        }))
       : (() => {
           const { usual, typed } = store.daySessions(dayKey, show.id);
           return [...usual, ...typed].sort((a, b) => a - b).map((m) => ({ value: m, text: clockOf(m), past: false }));
@@ -236,14 +262,15 @@ function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
   const wished = persisted.wishes.some(([id]) => id === show.id);
 
   return (
-    <fieldset class="item">
+    <fieldset class={`item item-row item-show${choice !== 'none' ? ' item-nice' : ''}`}>
       <legend>{show.name}</legend>
       <div class="item-meta">
         <span>{show.durationMin} min</span>
-        <span>Arriver {show.arriveBeforeMin.low} à {show.arriveBeforeMin.high} min avant selon l'affluence</span>
+        <span>
+          Arriver {show.arriveBeforeMin.low} à {show.arriveBeforeMin.high} min avant selon l'affluence
+        </span>
       </div>
-      <RemoveCustom id={show.id} name={show.name} />
-      <div class="segmented" role="radiogroup" aria-label={`Séance de ${show.name}`}>
+      <div class="segmented show-choice" role="radiogroup" aria-label={`Séance de ${show.name}`}>
         <label>
           <input type="radio" name={name} checked={choice === 'none'} onChange={() => store.setShowChoice(show.id, dayKey, 'none')} />
           <span>Non</span>
@@ -259,50 +286,60 @@ function ShowItem({ show, dayKey }: { show: Show; dayKey: string | null }) {
           </label>
         ))}
       </div>
-      <p class="hint">
-        {choice === 'best'
-          ? 'Le plan choisit la séance qui s’insère le mieux dans la journée.'
-          : sessions.length === 0
-            ? dayKey
-              ? 'Pas encore de séance connue pour ce jour : ajoutez celles du programme ou de l’application officielle, ou choisissez « Au meilleur moment » : le plan prendra les séances du jour J.'
-              : manual
-                ? 'Ajoutez les séances lues sur le programme du jour pour que le plan en tienne compte.'
-                : 'Pas de séance annoncée aujourd’hui.'
-            : typeof choice === 'number'
-              ? 'Séance imposée : le plan s’organise pour que vous y soyez à l’heure.'
-              : dayKey
-                ? 'Séances habituelles, à confirmer le jour J : le plan se recale alors sur les vraies séances.'
-                : 'Choisissez une séance, ou laissez le plan trouver la meilleure.'}
-      </p>
-      {dayKey ? (
-        <SessionsForm
-          show={show}
-          label="Séance lue sur le programme"
-          list={typedMins.map((m) => ({ value: m, text: clockOf(m) }))}
-          onAdd={(m) => store.setDaySession(dayKey, show.id, m, true)}
-          onRemove={(m) => store.setDaySession(dayKey, show.id, m, false)}
-        />
-      ) : (
-        manual && (
+      <details class="item-more" open={sessions.length === 0 && (dayKey !== null || manual)}>
+        <summary>
+          Détails<span class="visually-hidden"> : {show.name}</span>
+        </summary>
+        <RemoveCustom id={show.id} name={show.name} />
+        <p class="hint">
+          {choice === 'best'
+            ? 'Le plan choisit la séance qui s’insère le mieux dans la journée.'
+            : sessions.length === 0
+              ? dayKey
+                ? 'Pas encore de séance connue pour ce jour : ajoutez celles du programme ou de l’application officielle, ou choisissez « Au meilleur moment » : le plan prendra les séances du jour J.'
+                : manual
+                  ? 'Ajoutez les séances lues sur le programme du jour pour que le plan en tienne compte.'
+                  : 'Pas de séance annoncée aujourd’hui.'
+              : typeof choice === 'number'
+                ? 'Séance imposée : le plan s’organise pour que vous y soyez à l’heure.'
+                : dayKey
+                  ? 'Séances habituelles, à confirmer le jour J : le plan se recale alors sur les vraies séances.'
+                  : 'Choisissez une séance, ou laissez le plan trouver la meilleure.'}
+        </p>
+        {dayKey ? (
           <SessionsForm
             show={show}
-            label="Séance du programme"
-            list={(persisted.day.manualShowtimes[show.id] ?? []).map((t) => ({ value: t, text: formatHM(t) }))}
-            onAdd={(m) => store.addManualShowtime(show.id, parkWallTime(now, m))}
-            onRemove={(t) => store.removeManualShowtime(show.id, t)}
+            label="Séance lue sur le programme"
+            list={typedMins.map((m) => ({ value: m, text: clockOf(m) }))}
+            onAdd={(m) => store.setDaySession(dayKey, show.id, m, true)}
+            onRemove={(m) => store.setDaySession(dayKey, show.id, m, false)}
           />
-        )
-      )}
-      {wished && <DayOfPlace id={show.id} name={show.name} />}
-      <div class="row item-tools">
-        <RecentReviews name={show.name} park={resort.def.name} />
-        <NoteEditor id={show.id} name={show.name} />
-      </div>
-      {!resort.def.live && sessions.length === 0 && !dayKey && (
-        <button type="button" class="btn btn-small" onClick={() => store.setFreeVisit(show.id, true)}>
-          Visite libre, sans séance<span class="visually-hidden"> : {show.name}</span>
-        </button>
-      )}
+        ) : (
+          manual && (
+            <SessionsForm
+              show={show}
+              label="Séance du programme"
+              list={(persisted.day.manualShowtimes[show.id] ?? []).map((t) => ({
+                value: t,
+                text: formatHM(t),
+              }))}
+              onAdd={(m) => store.addManualShowtime(show.id, parkWallTime(now, m))}
+              onRemove={(t) => store.removeManualShowtime(show.id, t)}
+            />
+          )
+        )}
+        {wished && <DayOfPlace id={show.id} name={show.name} />}
+        <div class="row item-tools">
+          <RecentReviews name={show.name} park={resort.def.name} />
+          <NoteEditor id={show.id} name={show.name} />
+        </div>
+        {!resort.def.live && sessions.length === 0 && !dayKey && (
+          <button type="button" class="btn btn-small" onClick={() => store.setFreeVisit(show.id, true)}>
+            Visite libre, sans séance
+            <span class="visually-hidden"> : {show.name}</span>
+          </button>
+        )}
+      </details>
     </fieldset>
   );
 }
@@ -315,13 +352,20 @@ function ListDayPicker() {
   const listDay = chosenDay && store.visitOn(chosenDay) ? chosenDay : null;
   if (days.length === 0) return null;
   const today = store.realDay();
-  const names = (v: (typeof days)[number]) => store.dayParks(v).map((p) => p.short ?? p.name).join(' + ');
+  const names = (v: (typeof days)[number]) =>
+    store
+      .dayParks(v)
+      .map((p) => p.short ?? p.name)
+      .join(' + ');
   const todayPlanned = days.find((v) => v.dateKey === today);
   return (
     <div class="field day-picker">
       <label for="list-day">Journée</label>
       <select id="list-day" aria-describedby="list-day-hint" value={listDay ?? ''} onChange={(e) => store.setListDay((e.target as HTMLSelectElement).value || null)}>
-        <option value="">Aujourd’hui{todayPlanned && resort.parks.length > 1 ? ` · ${names(todayPlanned)}` : ''}</option>
+        <option value="">
+          Aujourd’hui
+          {todayPlanned && resort.parks.length > 1 ? ` · ${names(todayPlanned)}` : ''}
+        </option>
         {days
           .filter((v) => v.dateKey !== today)
           .map((v) => (
@@ -350,7 +394,10 @@ function AddPlace({ open }: { open: boolean }) {
     e.preventDefault();
     const id = store.addCustomPlace(name, kind, Number(duration));
     if (!id) {
-      setMessage({ ok: false, text: 'Indiquez un nom (2 à 80 caractères) et une durée entre 1 et 180 minutes.' });
+      setMessage({
+        ok: false,
+        text: 'Indiquez un nom (2 à 80 caractères) et une durée entre 1 et 180 minutes.',
+      });
       return;
     }
     setMessage({ ok: true, text: `« ${name.trim()} » ajouté à la liste.` });
@@ -363,7 +410,15 @@ function AddPlace({ open }: { open: boolean }) {
       <form onSubmit={submit} noValidate>
         <div class="field">
           <label for="add-name">Nom</label>
-          <input id="add-name" type="text" maxLength={80} autoComplete="off" value={name} aria-describedby={message ? 'add-msg' : undefined} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <input
+            id="add-name"
+            type="text"
+            maxLength={80}
+            autoComplete="off"
+            value={name}
+            aria-describedby={message ? 'add-msg' : undefined}
+            onInput={(e) => setName((e.target as HTMLInputElement).value)}
+          />
         </div>
         <fieldset class="field">
           <legend>Type</legend>
@@ -429,7 +484,10 @@ export function ListScreen() {
   const types = useMemo(() => {
     const seen = new Set<RideType | 'unknown'>();
     for (const p of catalog.values()) if (p.kind === 'ride') seen.add(factsOf(p)?.type ?? 'unknown');
-    return { known: RIDE_TYPES.filter((t) => seen.has(t)), unknown: seen.has('unknown') };
+    return {
+      known: RIDE_TYPES.filter((t) => seen.has(t)),
+      unknown: seen.has('unknown'),
+    };
   }, [catalog]);
 
   // A prepared day counts its own share of the list.
@@ -444,42 +502,55 @@ export function ListScreen() {
 
   return (
     <div>
-      <h1>{listDay ? `Ma liste : ${dayShort(listDay)}` : 'Ma liste'}</h1>
+      <div class="list-head">
+        <h1>{listDay ? `Ma liste : ${dayShort(listDay)}` : 'Ma liste'}</h1>
+        {persisted.wishes.length > 0 && (
+          <ShareButton
+            id="share-list"
+            label="Partager ma liste"
+            title="Ma liste ParcPilote"
+            text={() => {
+              const names = (p: Priority) => persisted.wishes.filter(([id, w]) => w === p && catalog.has(id)).map(([id]) => catalog.get(id)!.name);
+              return listText(`Ma liste pour ${resort.def.name}`, names('must'), names('nice'), listLink(persisted, location.href) ?? location.href);
+            }}
+          />
+        )}
+      </div>
       <ListDayPicker />
-      <ParkFacts />
-      <LiveCredit />
-      <p class="hint">
-        Avant d’y aller : <RecentReviews name={resort.def.name} park="" label={`avis récents sur ${resort.def.name}`} /> ; et, sur chaque attraction, ses avis récents et votre note.
-      </p>
-      <p class="muted">
+      <p class="list-count">
         {n === 0
           ? 'Marquez ce que vous voulez faire : attractions, et spectacles à une séance choisie ou « au meilleur moment ». Les incontournables passent en priorité.'
-          : `${n} choix (attractions et spectacles)${dayVisit ? ' ce jour-là' : ''}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}{' '}
-        <ExternalLink href={resort.def.site}>Site officiel de {resort.def.name}</ExternalLink>
+          : `${n} choix (attractions et spectacles)${dayVisit ? ' ce jour-là' : ''}, dont ${mustCount} ${mustCount > 1 ? 'incontournables' : 'incontournable'}.`}
       </p>
-      {persisted.wishes.length > 0 && (
-        <ShareButton
-          id="share-list"
-          label="Partager ma liste"
-          title="Ma liste ParcPilote"
-          text={() => {
-            const names = (p: Priority) => persisted.wishes.filter(([id, w]) => w === p && catalog.has(id)).map(([id]) => catalog.get(id)!.name);
-            return listText(`Ma liste pour ${resort.def.name}`, names('must'), names('nice'), listLink(persisted, location.href) ?? location.href);
-          }}
-        />
-      )}
+      <p class="prio-legend" aria-hidden="true">
+        <span>
+          <b>★</b> incontournable
+        </span>
+        <span>
+          <b>☆</b> si possible
+        </span>
+        <span>
+          <b>✕</b> non
+        </span>
+      </p>
       {data.mode === 'manual' && <ProgrammeImport />}
       {(['lunch', 'dinner'] as const).some((m) => persisted.profile?.[m].enabled && persisted.profile[m].mode !== 'free') && (
-        <section class="land-group meals" aria-labelledby="meals-title">
-          <h2 class="land meal" id="meals-title">
-            Repas
-          </h2>
+        <Fold id="meals-title" title="Repas" class="meals fold-mini" summary={mealsSummary(persisted.profile)}>
           <div class="items items-single">
             <MealPicker slot="lunch" />
             <MealPicker slot="dinner" />
           </div>
-        </section>
+        </Fold>
       )}
+      <Fold id="before-title" title="Avant d’y aller" class="fold-mini" summary="Avis récents, site officiel, relevés des attentes">
+        <p class="hint">
+          <RecentReviews name={resort.def.name} park="" label={`avis récents sur ${resort.def.name}`} /> ; et, sur chaque attraction (« Détails »), ses avis récents et votre note.
+        </p>
+        <p>
+          <ExternalLink href={resort.def.site}>Site officiel de {resort.def.name}</ExternalLink>
+        </p>
+        <ParkFacts />
+      </Fold>
 
       <div class="filters">
         {parks.length > 1 && (
@@ -496,36 +567,40 @@ export function ListScreen() {
           Rechercher une attraction
         </label>
         <input id="search" type="search" placeholder="Rechercher une attraction ou un spectacle" maxLength={60} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
-        {types.known.length > 0 && (
-          <div class="field field-inline type-filter">
-            <label for="type-filter">Type</label>
-            <select id="type-filter" value={type} onChange={(e) => setType((e.target as HTMLSelectElement).value as TypeFilter)}>
-              <option value="all">Tous les types</option>
-              {types.known.map((t) => (
-                <option key={t} value={t}>
-                  {RIDE_TYPE_SHORT[t]}
-                </option>
-              ))}
-              {types.unknown && <option value="unknown">Type non renseigné</option>}
-            </select>
-          </div>
-        )}
-        {graded && (
-          <label class="toggle kids-filter">
-            <input type="checkbox" checked={kids} onChange={(e) => setKids((e.target as HTMLInputElement).checked)} aria-describedby="kids-hint" />
-            <span>Pour les enfants</span>
-          </label>
-        )}
+        <div class="filter-row">
+          {types.known.length > 0 && (
+            <div class="type-filter">
+              <label class="visually-hidden" for="type-filter">
+                Type
+              </label>
+              <select id="type-filter" value={type} onChange={(e) => setType((e.target as HTMLSelectElement).value as TypeFilter)}>
+                <option value="all">Tous les types</option>
+                {types.known.map((t) => (
+                  <option key={t} value={t}>
+                    {RIDE_TYPE_SHORT[t]}
+                  </option>
+                ))}
+                {types.unknown && <option value="unknown">Type non renseigné</option>}
+              </select>
+            </div>
+          )}
+          {graded && (
+            <label class="toggle kids-filter">
+              <input type="checkbox" checked={kids} onChange={(e) => setKids((e.target as HTMLInputElement).checked)} aria-describedby={kids ? 'kids-hint' : undefined} />
+              <span>Pour les enfants</span>
+            </label>
+          )}
+        </div>
       </div>
-      {graded && (
+      {graded && kids && (
         <p class="hint" id="kids-hint">
-          {kids
-            ? `Attractions douces${smallest !== null ? ` et accessibles à ${smallest} cm` : ''}, et spectacles. Marquez leurs préférées en « Incontournable » : elles passeront en priorité.${types.unknown ? ' Les attractions non renseignées n’apparaissent pas : « Préciser » les ajoute.' : ''}`
-            : 'Les enfants ont leurs préférées ? Filtrez, puis marquez-les en « Incontournable ».'}
+          {`Attractions douces${smallest !== null ? ` et accessibles à ${smallest} cm` : ''}, et spectacles. Marquez leurs préférées en « Incontournable » : elles passeront en priorité.${types.unknown ? ' Les attractions non renseignées n’apparaissent pas : « Préciser » les ajoute.' : ''}`}
         </p>
       )}
 
-      {groups.length === 0 && <p class="muted">{catalog.size === 0 ? 'La liste du parc se charge ; si elle reste vide, ajoutez vous-même ce que vous voulez faire.' : 'Aucun résultat pour cette recherche.'}</p>}
+      {groups.length === 0 && (
+        <p class="muted">{catalog.size === 0 ? 'La liste du parc se charge ; si elle reste vide, ajoutez vous-même ce que vous voulez faire.' : 'Aucun résultat pour cette recherche.'}</p>
+      )}
       {groups.map(([key, g]) => (
         <section key={key} class="land-group" aria-labelledby={`land-${key.replace(/[^a-z0-9]/gi, '-')}`}>
           <h2 class={`land ${parkClass(parks, g.park)}`} id={`land-${key.replace(/[^a-z0-9]/gi, '-')}`}>
@@ -542,8 +617,18 @@ export function ListScreen() {
         </section>
       ))}
       <AddPlace open={data.mode === 'manual' && catalog.size === 0} />
+      <LiveCredit />
     </div>
   );
+}
+
+/** « Déjeuner sur le pouce vers 12:30, dîner à table vers 19:00 »: the meals section folded. */
+function mealsSummary(profile: GroupProfile | null): string | null {
+  if (!profile) return null;
+  const parts = (['lunch', 'dinner'] as const)
+    .filter((m) => profile[m].enabled && profile[m].mode !== 'free')
+    .map((m) => `${MEAL_SLOT_LABEL[m]} ${MEAL_MODE_LABEL[profile[m].mode].toLowerCase()} vers ${clockOf(profile[m].atMin)}`);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 function landTitle(land: string, parks: readonly ParkInfo[], park: ParkId) {

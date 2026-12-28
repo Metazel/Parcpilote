@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.33.2 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.34.0 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -67,6 +67,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 ## Habillage et accessibilité
 
+- **Ma liste compacte (0.34.0)** : une ligne par attraction (nom, attente, étiquettes) et trois jetons de priorité ✕ ☆ ★ ; le reste (nombre de fois, jour, « Préciser », avis récents, note) s'ouvre par « Détails ». Repas et « Avant d'y aller » repliés avec leur résumé, filtres sur deux lignes. Page deux fois moins longue (43 attractions : 13 300 → 6 800 px sur téléphone, cibles tactiles de 44 px gardées).
 - **Plein écran (0.33.2)** : installée sur l'écran d'accueil, l'application s'ouvre en plein écran (sans la barre d'état du téléphone) sur Android ; l'iPhone ne le permet pas et garde sa barre. L'heure reste affichée dans le bandeau du parc ; rien ne passe sous l'encoche de la caméra.
 - **Tout sur un écran (0.33.0)** :
   - **Maintenant** tient sur un téléphone (390 × 844) : bandeau du parc compact, jauge du jour, billet resserré, « Un besoin ? » sur une ligne, puis des tuiles « en un coup d'œil » (coupe-file conseillé, ensuite, météo, groupes, carnet) qui ouvrent leur panneau une à une. L'astuce du geste disparaît une fois le geste utilisé.
@@ -149,7 +150,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 | --- | --- |
 | `verify` | types, lint, 349 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
-| `e2e` | 83 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
+| `e2e` | 84 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
 
 Les pull requests passent les trois premiers jobs sans publier. Un passage hebdomadaire rejoue l'audit. Les actions sont épinglées par empreinte SHA, les permissions limitées par job ; le workflow est contrôlé par `actionlint` et `zizmor`. Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour npm, pip et GitHub Actions, avec un délai de 14 jours.
