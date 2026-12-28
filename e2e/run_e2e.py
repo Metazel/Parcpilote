@@ -1182,7 +1182,7 @@ def run_free_time(browser: Browser) -> None:
         swipe(-160)  # vers la gauche : plus tard
         expect(page.locator("#next-title")).not_to_have_text(second)
         expect(page.get_by_role("region", name=re.compile("^Case 2 sur"))).to_be_visible()
-        page.get_by_role("button", name="Voir le plateau").click()
+        page.get_by_role("button", name=re.compile("^Plateau")).click()
         plateau = page.get_by_role("region", name="Plateau du jour")
         expect(plateau).to_contain_text("1 étape faite sur")
         expect(plateau.locator(".sq-done")).to_have_count(1)

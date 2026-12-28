@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.32.0 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.32.1 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -67,7 +67,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 ## Habillage et accessibilité
 
-- **Le jeu de plateau (0.32.0)** : la journée est un plateau. Dans Plan, chaque étape est une case (pictogramme, heure, nom, étoile pour un incontournable) sur un parcours qui serpente de « Départ » à « Arrivée » ; les cases faites sont tamponnées et le pion se tient sur la prochaine étape. Dans Maintenant, une jauge montre la case en cours, les incontournables faits et « Voir le plateau ». Le pion sautille quand il avance (coupé si l'appareil demande moins d'animations). Quand la liste est faite, « Laisser le dé choisir » tire au sort une attraction qui tient dans le temps restant. L'état de chaque case est aussi écrit pour les lecteurs d'écran.
+- **Le jeu de plateau (0.32.0)** : la journée est un plateau. Dans Plan, chaque étape est une case (pictogramme, heure, nom, étoile pour un incontournable) sur un parcours qui serpente de « Départ » à « Arrivée » ; les cases faites sont tamponnées et le pion se tient sur la prochaine étape. Dans Maintenant, une jauge d'une ligne montre la case en cours, les incontournables faits et « Plateau » ; le plateau de Plan ne garde que les deux dernières cases faites (les autres sont comptées dans « Départ » et tamponnées dans le carnet). Le pion sautille quand il avance (coupé si l'appareil demande moins d'animations). Quand la liste est faite, « Laisser le dé choisir » tire au sort une attraction qui tient dans le temps restant. L'état de chaque case est aussi écrit pour les lecteurs d'écran.
 - **Gestes rapides** : glisser le billet vers la droite quand c'est fait, vers la gauche pour plus tard ; un geste court ou vertical ne fait rien et les boutons restent (WCAG 2.5.1 et 2.5.7). Les liens soulignés sont devenus des pastilles avec pictogramme (Passer, Plus tard, Trajet, Signaler, Jouer ; Préciser, Avis récents, Ajouter une note), la priorité se choisit par jetons ✕ / ☆ / ★, et le bandeau du parc se réduit hors de Maintenant.
 - **Le billet** : la prochaine étape se présente comme un billet d'attraction (bandeau à la couleur du parc, perforation, chiffres en grand). Le reste de l'interface reste sobre ; les couleurs des parcs ne servent qu'à structurer (bandeau, tracé du plan, repères de zone).
 - **Le parc visité en tête d'écran** : une scène illustrée de ce que le lieu évoque (château de princesse sous un feu d'artifice, village gaulois traversé par un grand huit en bois, maisons à colombages au pied d'un hyper coaster, pavillons de cristal, tour de chute en forêt, looping de fête foraine, lac sous les Alpes, grande roue au couchant, village blanc et phare, château fort et arène, champs de lavande). Dessins originaux : aucun logo, mascotte, personnage ni attraction précise des parcs n'est reproduit. La scène s'anime à l'arrivée (moins de 5 secondes, sauf si l'appareil demande moins d'animations) et se rejoue à volonté avec le bouton ▶ (« Rejouer l'animation »).
@@ -141,7 +141,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 344 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 346 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 81 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |

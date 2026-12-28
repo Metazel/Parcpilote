@@ -16,9 +16,8 @@ import { ExternalLink } from '../components/ExternalLink';
 import { HOT_C, SKY_LABEL, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
 import { WeatherGlyph } from '../components/WeatherGlyph';
 import { VisitStartCard } from '../components/Visit';
-import { DayGauge } from '../components/Plateau';
+import { NowGauge } from '../components/Plateau';
 import { ChipIcon } from '../components/Icons';
-import { boardOf } from '../../domain/board';
 import { useSwipe } from '../swipe';
 
 interface Props {
@@ -139,8 +138,8 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
   const held = state.persisted.day.easyAccess;
   const note = step.targetId ? (state.persisted.notes[state.resort.def.id]?.[step.targetId] ?? null) : null;
   const canLater = step.targetId !== '' && !meal && !booking;
-  const swipe = useSwipe(canLater ? act(() => store.postpone(step.targetId)) : null, booking ? null : act(() => store.completeStep(step)));
-  const side = swipe.dx > 24 ? ' swipe-right' : swipe.dx < -24 ? ' swipe-left' : '';
+  const swipe = useSwipe<HTMLElement>(canLater ? act(() => store.postpone(step.targetId)) : null, booking ? null : act(() => store.completeStep(step)));
+  const side = swipe.side ? ` swipe-${swipe.side}` : '';
 
   return (
     <div class={`swipe-wrap${side}`}>
@@ -149,9 +148,9 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
       {canLater && <span class="swipe-later">Plus tard</span>}
     </div>
     <section
+      ref={swipe.ref}
       class={`sign ticket ${meal ? 'meal' : parkClass(state.resort.parks, step.position.park)}${swipe.dragging ? ' dragging' : ''}`}
       aria-labelledby="next-title"
-      style={swipe.dx !== 0 ? { transform: `translateX(${swipe.dx}px) rotate(${swipe.dx / 40}deg)` } : undefined}
       {...swipe.handlers}
     >
       <div class="ticket-band">
@@ -738,7 +737,7 @@ export function NowScreen({ go, report }: Props) {
           </div>
         </div>
       )}
-      {plan && <DayGauge board={boardOf(persisted.day.log, plan.steps, persisted.wishes)} onOpen={() => go('plan')} />}
+      {plan && <NowGauge log={persisted.day.log} steps={plan.steps} wishes={persisted.wishes} onOpen={() => go('plan')} />}
       </div>
 
       <div class="now-side">

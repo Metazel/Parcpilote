@@ -1,5 +1,6 @@
-import { type Board, type Square, cellOf } from '../../domain/board';
-import type { ParkInfo } from '../../domain/types';
+import { useMemo } from 'preact/hooks';
+import { BOARD_MAX, type Board, type DoneEntry, type Square, boardOf, cellOf } from '../../domain/board';
+import type { ParkInfo, PlanStep, Priority } from '../../domain/types';
 import { formatHM } from '../../domain/time';
 import { STEP_LABEL, parkClass } from '../format';
 import { Glyph } from './Glyph';
@@ -51,7 +52,7 @@ export function DayGauge({ board, onOpen }: { board: Board; onOpen: () => void }
     <section class="gauge" aria-labelledby="gauge-title">
       <div class="gauge-head">
         <h2 id="gauge-title" class="gauge-title">
-          {finished ? 'Plateau terminé !' : `Case ${board.done + 1} sur ${board.total}`}
+          {finished ? 'Terminé !' : `Case ${board.done + 1} sur ${board.total}`}
         </h2>
         <div class="gauge-end-row">
           {board.mustTotal > 0 && (
@@ -61,7 +62,7 @@ export function DayGauge({ board, onOpen }: { board: Board; onOpen: () => void }
             </p>
           )}
           <button class="chip" type="button" onClick={onOpen}>
-            Voir le plateau
+            Plateau<span class="visually-hidden"> : voir tout le plateau du jour</span>
           </button>
         </div>
       </div>
@@ -114,7 +115,7 @@ export function DayBoard({ board, parks, endAt, cols = 3 }: { board: Board; park
         <ol class="board-squares" aria-label="Cases du plateau, dans l’ordre">
           <li class="sq sq-start" style={place(0)}>
             <span class="sq-name">Départ</span>
-            {hidden > 0 && <span class="sq-time">+{hidden} faites</span>}
+            {hidden > 0 && <span class="sq-time">+{hidden} {hidden > 1 ? 'faites' : 'faite'}</span>}
           </li>
           {board.squares.map((s, k) => (
             <li key={s.key} class={`sq sq-${s.state} kind-${s.kind} ${s.park ? parkClass(parks, s.park) : ''}`} style={place(k + 1)}>
@@ -162,4 +163,25 @@ export function DayBoard({ board, parks, endAt, cols = 3 }: { board: Board; park
       </div>
     </section>
   );
+}
+
+interface BoardSource {
+  readonly log: readonly DoneEntry[];
+  readonly steps: readonly PlanStep[];
+  readonly wishes: ReadonlyArray<readonly [string, Priority]>;
+}
+
+/** Done squares kept on the Plan board: the rest is in the day's stamp card. */
+export const BOARD_PAST_SHOWN = 2;
+
+/** The gauge of Maintenant, computed again only when the day or the plan changes. */
+export function NowGauge({ log, steps, wishes, onOpen }: BoardSource & { onOpen: () => void }) {
+  const board = useMemo(() => boardOf(log, steps, wishes), [log, steps, wishes]);
+  return <DayGauge board={board} onOpen={onOpen} />;
+}
+
+/** The board of Plan: the last done squares, the pawn, everything ahead. */
+export function PlanBoard({ log, steps, wishes, parks }: BoardSource & { parks: readonly ParkInfo[] }) {
+  const board = useMemo(() => boardOf(log, steps, wishes, BOARD_MAX, BOARD_PAST_SHOWN), [log, steps, wishes]);
+  return <DayBoard board={board} parks={parks} endAt={steps.length > 0 ? steps.at(-1)!.endAt : null} />;
 }
