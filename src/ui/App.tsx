@@ -185,7 +185,7 @@ export function App() {
           </button>
         </div>
         {tab !== 'games' && (
-          <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`}>
+          <ParkBanner key={state.resort.def.id} destId={state.resort.def.id} name={state.resort.def.name} place={`${state.resort.def.place}, ${state.resort.def.country}`} compact={!onboarding && tab !== 'now'}>
             <StatusLine />
           </ParkBanner>
         )}

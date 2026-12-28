@@ -3675,3 +3675,581 @@ textarea {
 .escape-who legend {
   font-weight: 700;
 }
+
+/* ==== 0.32 : la journée comme un jeu de plateau ==========================================
+ * One loud element per screen: the pawn (next step) on its board. Squares are game tiles
+ * (thick coloured edge, a "thickness" shadow below), stamped once done. Chips replace the
+ * underlined text links. Motion answers the visitor's action only (pawn hop, swipe, die),
+ * and is off with reduced motion. Colour never carries meaning alone: text says the state.
+ */
+
+/* ---- chips (actions that used to be underlined links) ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ctl);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+}
+
+.chip:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chip-icon {
+  flex: none;
+}
+
+.ticket .chip {
+  border-color: rgb(255 255 255 / 0.45);
+  background: rgb(255 255 255 / 0.08);
+  color: var(--ticket-ink);
+}
+
+.ticket .chip:hover {
+  border-color: var(--ticket-ink);
+  background: rgb(255 255 255 / 0.16);
+}
+
+.ticket-actions {
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.ticket .chip {
+  min-height: 44px;
+  padding: 6px 12px 6px 10px;
+  gap: 5px;
+}
+
+/* List tools (Préciser, Avis récents, Ajouter une note) as chips too. */
+.item-tools > .btn-quiet,
+.item-tools > .recent-reviews,
+.facts-edit > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ctl);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-s);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.item-tools > .btn-quiet:hover,
+.item-tools > .recent-reviews:hover,
+.facts-edit > summary:hover {
+  border-color: var(--ink);
+}
+
+.facts-edit > summary {
+  list-style: none;
+}
+
+.facts-edit > summary::-webkit-details-marker {
+  display: none;
+}
+
+.facts-edit > summary::before {
+  content: '+';
+  margin-right: 6px;
+  font-weight: 800;
+}
+
+.facts-edit[open] > summary::before {
+  content: '−';
+}
+
+.item-tools {
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ---- priority tokens in Ma liste ---- */
+.prio .prio-mark {
+  font-weight: 800;
+  font-size: 1.05em;
+  margin-right: 6px;
+}
+
+.prio input:checked + .prio-must {
+  background: var(--brass);
+  color: var(--on-brass);
+}
+
+.prio input:checked + .prio-none .prio-mark {
+  color: var(--ink-2);
+}
+
+.item-must {
+  box-shadow: inset 5px 0 0 var(--brass);
+}
+
+.item-nice {
+  box-shadow: inset 5px 0 0 var(--ctl);
+}
+
+/* ---- compact park banner (every tab but Maintenant) ---- */
+.park-banner-compact {
+  min-height: 0;
+  padding: 10px 64px 10px 16px;
+}
+
+.park-banner-compact .park-name {
+  font-size: var(--fs-l);
+}
+
+.park-banner-compact .park-place {
+  display: none;
+}
+
+.park-banner-compact .park-banner-text {
+  max-width: 70%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.park-banner-compact .park-replay {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* ---- the pawn ---- */
+.pawn {
+  display: block;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gauge-here .pawn,
+  .sq-here .pawn {
+    animation: pawn-hop 0.42s ease-out 2;
+  }
+
+  @keyframes pawn-hop {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    45% {
+      transform: translateY(-9px);
+    }
+  }
+}
+
+/* ---- the day gauge (Maintenant) ---- */
+.gauge {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 12px 14px 14px;
+  border-radius: var(--r-surface);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.gauge-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.gauge-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+  font-weight: 780;
+  letter-spacing: -0.01em;
+}
+
+.gauge-must {
+  margin: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-strip {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 22px 0 4px;
+  list-style: none;
+}
+
+.gauge-sq {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid var(--ctl);
+  background: var(--surface);
+  box-shadow: 0 2px 0 var(--ctl);
+}
+
+.gauge-done {
+  border-color: var(--ok);
+  background: var(--ok);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--ok) 70%, black);
+}
+
+.gauge-here {
+  border-color: var(--ink);
+  background: var(--brass);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.gauge-sq .pawn {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  margin-left: -13px;
+}
+
+.gauge-end {
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.gauge-end.gauge-here {
+  background: var(--brass);
+}
+
+.gauge-end-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gauge .chip {
+  min-height: 44px;
+  padding-block: 6px;
+}
+
+/* ---- swipe the ticket ---- */
+.swipe-wrap {
+  position: relative;
+}
+
+.swipe-hints {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-radius: var(--r-ticket);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-l);
+  font-weight: 800;
+  opacity: 0;
+}
+
+.swipe-right .swipe-hints {
+  opacity: 1;
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.swipe-left .swipe-hints {
+  opacity: 1;
+  justify-content: flex-end;
+  background: var(--mid-bg);
+  color: var(--mid);
+}
+
+.swipe-right .swipe-later,
+.swipe-left .swipe-done {
+  display: none;
+}
+
+.ticket {
+  touch-action: pan-y;
+}
+
+.ticket.dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ticket:not(.dragging) {
+    transition: transform 0.22s ease-out;
+  }
+}
+
+.swipe-tip {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--ticket-ink-2);
+}
+
+/* ---- the board (Plan) ---- */
+.board-panel {
+  margin: 0 0 18px;
+  padding: 14px 12px 16px;
+  border-radius: var(--r-ticket);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.board-head {
+  padding: 0 4px 8px;
+}
+
+.board-head h2 {
+  margin: 0;
+}
+
+.board-score {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.board {
+  position: relative;
+  max-width: 480px;
+  aspect-ratio: var(--cols) / var(--rows);
+}
+
+.board-road {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.road-bed {
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 34;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.road-line {
+  fill: none;
+  stroke: var(--ctl);
+  stroke-width: 3;
+  stroke-dasharray: 9 9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.board-squares {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq {
+  --sq-c: var(--park-line, var(--line-dlp));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 6px 6px 9px;
+  padding: 5px 6px;
+  border: 2.5px solid var(--sq-c);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 3px 0 var(--sq-c);
+  font-size: 0.8rem;
+  line-height: 1.15;
+  overflow: hidden;
+}
+
+.sq.kind-show {
+  --sq-c: var(--line-2);
+}
+
+.sq.kind-meal {
+  --sq-c: var(--line-3);
+}
+
+.sq.kind-pa,
+.sq.kind-easy-book {
+  --sq-c: var(--mid);
+}
+
+.sq-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sq-c);
+  font-weight: 800;
+}
+
+.sq-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sq-done {
+  background: color-mix(in srgb, var(--sq-c) 12%, var(--surface));
+}
+
+.sq-done .sq-name {
+  color: var(--ink-2);
+}
+
+.sq-stamp {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sq-c);
+  color: var(--surface);
+  font-weight: 900;
+  font-size: 0.75rem;
+  transform: rotate(-12deg);
+}
+
+.sq.sq-here {
+  --sq-c: var(--ink);
+  overflow: visible;
+  background: var(--brass);
+  color: var(--on-brass);
+  z-index: 1;
+}
+
+.sq-here .sq-top {
+  color: var(--on-brass);
+}
+
+.sq-pawn {
+  position: absolute;
+  right: -6px;
+  top: -18px;
+}
+
+.sq-star {
+  margin-left: auto;
+  color: var(--mid);
+  font-size: 0.85rem;
+}
+
+.sq-here .sq-star {
+  color: var(--on-brass);
+}
+
+.sq.sq-start,
+.sq.sq-finish {
+  --sq-c: var(--ink);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.78rem;
+  gap: 0;
+}
+
+.sq.sq-finish.sq-here {
+  background: var(--brass);
+  color: var(--on-brass);
+}
+
+/* ---- the die (free time) ---- */
+.dice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 10px 0 12px;
+}
+
+.dice-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.die-roll {
+  display: inline-flex;
+}
+
+.free-rolled {
+  border-radius: var(--r-ctl);
+  box-shadow: inset 0 0 0 2px var(--brass);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .die-roll .die {
+    animation: die-roll 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+
+  @keyframes die-roll {
+    0% {
+      transform: rotate(-200deg) scale(0.6);
+    }
+    70% {
+      transform: rotate(12deg) scale(1.08);
+    }
+    100% {
+      transform: rotate(0) scale(1);
+    }
+  }
+}
+
+/* With "less motion" there is no transition at all (see 0.16.1). */
+@media (prefers-reduced-motion: reduce) {
+  .ticket {
+    transition: none;
+  }
+}

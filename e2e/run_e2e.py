@@ -1119,6 +1119,11 @@ def run_free_time(browser: Browser) -> None:
         expect(panel).to_be_visible()
         expect(panel).to_contain_text("avant la fermeture")
         check_axe(page, "temps libre")
+        panel.get_by_role("button", name="Laisser le dé choisir").click()
+        expect(panel.get_by_role("status")).to_contain_text("Le dé a choisi")
+        expect(panel.locator(".free-rolled")).to_have_count(1)
+        panel.get_by_role("button", name="Relancer le dé").click()
+        expect(panel.locator(".free-rolled")).to_have_count(1)
         panel.get_by_label("Refaire quel type d’attraction ?").select_option(label="Une déjà faite aujourd’hui")
         options = panel.get_by_role("list", name="Attractions qui tiennent dans le temps restant")
         expect(options).to_contain_text("Buzz Lightyear Laser Blast")
@@ -1139,6 +1144,54 @@ def run_free_time(browser: Browser) -> None:
 
     free_time()
     invite()
+    ctx.close()
+
+    ctx, page, errors = new_page(browser, bypass_csp=True)
+
+    def swipe(dx: int) -> None:
+        title = page.locator(".ticket .sign-title")
+        title.scroll_into_view_if_needed()
+        box = title.bounding_box()
+        assert box
+        x, y = box["x"] + 60, box["y"] + 12
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx / 2, y, steps=4)
+        page.mouse.move(x + dx, y, steps=4)
+        page.mouse.up()
+
+    @scenario("Jeu de plateau : jauge, glisser le billet, plateau du jour (RGAA)")
+    def board():
+        page.clock.set_fixed_time(datetime(2026, 10, 22, 10, 0, tzinfo=PARIS))
+        onboard(page, child_cm=110, budget=0)
+        set_priority(page, "Buzz Lightyear Laser Blast", "Incontournable")
+        set_priority(page, "Peter Pan's Flight", "Incontournable")
+        set_priority(page, "Big Thunder Mountain", "Si possible")
+        tab(page, "Maintenant")
+        gauge = page.get_by_role("region", name=re.compile("^Case 1 sur \\d+"))
+        expect(gauge).to_be_visible()
+        expect(gauge).to_contain_text("0/2")
+        check_axe(page, "jauge du jour")
+        first = page.locator("#next-title").inner_text()
+        swipe(40)  # trop court : rien ne se passe
+        expect(page.locator("#next-title")).to_have_text(first)
+        swipe(160)  # vers la droite : c'est fait
+        expect(page.locator("#next-title")).not_to_have_text(first)
+        expect(page.get_by_role("region", name=re.compile("^Case 2 sur"))).to_be_visible()
+        second = page.locator("#next-title").inner_text()
+        swipe(-160)  # vers la gauche : plus tard
+        expect(page.locator("#next-title")).not_to_have_text(second)
+        expect(page.get_by_role("region", name=re.compile("^Case 2 sur"))).to_be_visible()
+        page.get_by_role("button", name="Voir le plateau").click()
+        plateau = page.get_by_role("region", name="Plateau du jour")
+        expect(plateau).to_contain_text("1 étape faite sur")
+        expect(plateau.locator(".sq-done")).to_have_count(1)
+        expect(plateau.locator(".sq-here")).to_have_count(1)
+        expect(plateau.locator(".sq-done")).to_contain_text("fait")
+        check_axe(page, "plateau du jour")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    board()
     ctx.close()
 
 

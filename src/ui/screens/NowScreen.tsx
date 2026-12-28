@@ -16,6 +16,10 @@ import { ExternalLink } from '../components/ExternalLink';
 import { HOT_C, SKY_LABEL, WEATHER_CREDIT_URL, weatherNews } from '../../data/weather';
 import { WeatherGlyph } from '../components/WeatherGlyph';
 import { VisitStartCard } from '../components/Visit';
+import { DayGauge } from '../components/Plateau';
+import { ChipIcon } from '../components/Icons';
+import { boardOf } from '../../domain/board';
+import { useSwipe } from '../swipe';
 
 interface Props {
   readonly go: (tab: Tab) => void;
@@ -134,9 +138,22 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
   const booking = step.kind === 'easy-book';
   const held = state.persisted.day.easyAccess;
   const note = step.targetId ? (state.persisted.notes[state.resort.def.id]?.[step.targetId] ?? null) : null;
+  const canLater = step.targetId !== '' && !meal && !booking;
+  const swipe = useSwipe(canLater ? act(() => store.postpone(step.targetId)) : null, booking ? null : act(() => store.completeStep(step)));
+  const side = swipe.dx > 24 ? ' swipe-right' : swipe.dx < -24 ? ' swipe-left' : '';
 
   return (
-    <section class={`sign ticket ${meal ? 'meal' : parkClass(state.resort.parks, step.position.park)}`} aria-labelledby="next-title">
+    <div class={`swipe-wrap${side}`}>
+    <div class="swipe-hints" aria-hidden="true">
+      <span class="swipe-done">✓ C’est fait</span>
+      {canLater && <span class="swipe-later">Plus tard</span>}
+    </div>
+    <section
+      class={`sign ticket ${meal ? 'meal' : parkClass(state.resort.parks, step.position.park)}${swipe.dragging ? ' dragging' : ''}`}
+      aria-labelledby="next-title"
+      style={swipe.dx !== 0 ? { transform: `translateX(${swipe.dx}px) rotate(${swipe.dx / 40}deg)` } : undefined}
+      {...swipe.handlers}
+    >
       <div class="ticket-band">
         <p class="sign-kind">
           <Glyph kind={step.kind} size={18} />
@@ -246,32 +263,39 @@ function NextSign({ step, now, report, go }: { step: PlanStep; now: number; repo
         </button>
       )}
       <div class="ticket-actions">
-        <button class="btn btn-quiet" type="button" onClick={act(() => store.skipStep(step))}>
+        <button class="chip" type="button" onClick={act(() => store.skipStep(step))}>
+          <ChipIcon name="skip" />
           Passer
         </button>
-        {step.targetId && !meal && !booking && (
-          <button class="btn btn-quiet" type="button" onClick={act(() => store.postpone(step.targetId))} aria-label={`Plus tard : ${stepTitle(step)} revient dans le plan dans une heure`}>
+        {canLater && (
+          <button class="chip" type="button" onClick={act(() => store.postpone(step.targetId))} aria-label={`Plus tard : ${stepTitle(step)} revient dans le plan dans une heure`}>
+            <ChipIcon name="later" />
             Plus tard
           </button>
         )}
         {step.targetId && step.walkMin > 0 && (
-          <button class="btn btn-quiet" type="button" onClick={() => go('map')}>
-            Voir le trajet
+          <button class="chip" type="button" onClick={() => go('map')}>
+            <ChipIcon name="route" />
+            Trajet
           </button>
         )}
         {step.targetId && !meal && (
-          <button class="btn btn-quiet" type="button" onClick={() => report(step.targetId)}>
+          <button class="chip" type="button" onClick={() => report(step.targetId)}>
+            <ChipIcon name="report" />
             Signaler
           </button>
         )}
         {(step.kind === 'ride' || step.kind === 'pa') && step.waitMin >= 10 && (
-          <button class="btn btn-quiet" type="button" onClick={() => go('games')}>
-            Jouer en attendant
+          <button class="chip" type="button" onClick={() => go('games')}>
+            <ChipIcon name="dice" />
+            Jouer<span class="visually-hidden"> en attendant</span>
           </button>
         )}
       </div>
+      {!booking && <p class="swipe-tip">Glissez : à droite c’est fait{canLater ? ', à gauche plus tard' : ''}.</p>}
       </div>
     </section>
+    </div>
   );
 }
 
@@ -714,6 +738,7 @@ export function NowScreen({ go, report }: Props) {
           </div>
         </div>
       )}
+      {plan && <DayGauge board={boardOf(persisted.day.log, plan.steps, persisted.wishes)} onOpen={() => go('plan')} />}
       </div>
 
       <div class="now-side">

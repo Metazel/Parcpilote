@@ -56,3 +56,20 @@ export const BrandMark = (p: P) => (
     <circle cx="12" cy="10" r="3" fill="currentColor" />
   </svg>
 );
+
+/** Small pictures for the chips under the next step (always beside their text). */
+const CHIP_PATHS = {
+  skip: 'M5 5l8 7-8 7zM16 5v14',
+  later: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z',
+  route: 'M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11zM14.5 10a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z',
+  report: 'M12 8v5M12 16.5v.5M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  dice: 'M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01',
+} as const;
+
+export function ChipIcon({ name }: { name: keyof typeof CHIP_PATHS }) {
+  return (
+    <svg {...base} width="18" height="18" class="chip-icon">
+      <path d={CHIP_PATHS[name]} />
+    </svg>
+  );
+}
