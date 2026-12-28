@@ -34,6 +34,8 @@ import { VISIT_STYLES, type VisitStyle } from '../domain/visitStyles';
 export const STORAGE_KEY = 'parcpilote:v1';
 /** Set once the visitor has swiped the ticket: the hint under it is no longer shown. */
 export const GESTURE_KEY = 'parcpilote:geste';
+/** Ma liste: which sub-lists (attractions, rencontres, spectacles) of each park are open. */
+export const LIST_FOLDS_KEY = 'parcpilote:liste-plis';
 const MAX_BYTES = 512 * 1024;
 
 export interface StorageLike {

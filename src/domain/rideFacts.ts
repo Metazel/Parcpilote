@@ -6,7 +6,7 @@ import type { Attraction, Place } from './types';
  * the ParcPilote referential, OpenStreetMap, the ThemeParks.wiki feed, the curated catalogue.
  */
 
-export const RIDE_TYPES = ['coaster', 'dark', 'water', 'spin', 'tower', 'drive', 'kids', 'film', 'walk', 'play', 'transport'] as const;
+export const RIDE_TYPES = ['coaster', 'dark', 'water', 'spin', 'tower', 'drive', 'kids', 'film', 'walk', 'play', 'transport', 'meet'] as const;
 export type RideType = (typeof RIDE_TYPES)[number];
 
 export const RIDE_TYPE_LABEL: Readonly<Record<RideType, string>> = {
@@ -21,6 +21,7 @@ export const RIDE_TYPE_LABEL: Readonly<Record<RideType, string>> = {
   walk: 'Balade ou visite à pied',
   play: 'Aire de jeux',
   transport: 'Train, bateau ou navette',
+  meet: 'Rencontre de personnages',
 };
 
 /** Short label for chips and filters. */
@@ -36,6 +37,7 @@ export const RIDE_TYPE_SHORT: Readonly<Record<RideType, string>> = {
   walk: 'À pied',
   play: 'Aire de jeux',
   transport: 'Train ou bateau',
+  meet: 'Rencontre',
 };
 
 export type Intensity = 1 | 2 | 3;
@@ -159,6 +161,8 @@ export function enrichCatalog(catalog: ReadonlyMap<string, Place>, layers: Facts
     const facts = mergeFacts([
       ['visitor', layers.visitor.get(id)],
       ['ref', layers.ref.get(id)],
+      // A name such as « Meet Mickey » or « Rencontre avec… » says more than a generic map tag.
+      ['catalog', isMeetName(p.name) ? { type: 'meet' } : undefined],
       ['osm', layers.osm.get(id)],
       ['feed', layers.feed.get(id)],
       ['catalog', catalogPart],
@@ -175,6 +179,41 @@ export function enrichCatalog(catalog: ReadonlyMap<string, Place>, layers: Facts
   return out;
 }
 
+/**
+ * Character meet-and-greets, as parks name them in English, French, Italian or German.
+ * Matched on the name only: the feeds publish them as ordinary attractions.
+ */
+const MEET_NAME = /\b(meet|meet and greet|greet|greeting|rencontre|rencontrez|rencontrer|encounter|incontra|incontro|treffen|princess pavilion|pavillon des princesses)\b/;
+
+export function isMeetName(name: string): boolean {
+  const key = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ');
+  return MEET_NAME.test(key);
+}
+
+/** The three sub-lists of Ma liste, park by park. */
+export type ListCategory = 'ride' | 'meet' | 'show';
+
+export const LIST_CATEGORIES: readonly ListCategory[] = ['ride', 'meet', 'show'];
+
+export const LIST_CATEGORY_LABEL: Readonly<Record<ListCategory, string>> = {
+  ride: 'Attractions',
+  meet: 'Rencontres de personnages',
+  show: 'Spectacles et événements',
+};
+
+/** Which sub-list a place belongs to: shows, character meets, or rides. */
+export function categoryOf(p: Place): ListCategory {
+  if (p.kind === 'show') return 'show';
+  const type = (p as EnrichedRide).facts?.type ?? null;
+  if (type === 'meet') return 'meet';
+  return type === null && isMeetName(p.name) ? 'meet' : 'ride';
+}
+
 export function factsOf(p: Place): RideFacts | null {
   return p.kind === 'ride' ? ((p as EnrichedRide).facts ?? null) : null;
 }
@@ -189,7 +228,7 @@ export function hasFacts(f: RideFacts | null): boolean {
   return f !== null && (f.type !== null || f.intensity !== null || f.minHeightCm !== null || f.aloneHeightCm !== null || f.unclearHeightCm !== null || f.minAge !== null);
 }
 
-const GENTLE_TYPES: ReadonlySet<RideType> = new Set(['kids', 'walk', 'play', 'transport']);
+const GENTLE_TYPES: ReadonlySet<RideType> = new Set(['kids', 'walk', 'play', 'transport', 'meet']);
 
 /**
  * Suits young children: gentle (or a type made for them) and open to the smallest of the group.

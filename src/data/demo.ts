@@ -1,8 +1,9 @@
 import { MINUTE, parkDateKey, parkMinutesOfDay, parkWallTime } from '../domain/time';
-import type { LiveAttraction, LiveSnapshot, ParkHours, ParkId, ParkInfo, Place } from '../domain/types';
+import type { Attraction, LiveAttraction, LiveSnapshot, ParkHours, ParkId, ParkInfo, Place } from '../domain/types';
 import { destination } from './destinations';
 import { crowdFactor } from '../domain/waits';
 import { DEFAULT_HOURS } from './themeparks';
+import { seedCatalog } from './catalog';
 
 /**
  * Deterministic demo data source: same rules as live data, seeded by the park-local date,
@@ -47,7 +48,28 @@ export const PEAK_WAIT: Readonly<Record<string, number>> = {
   'daw-cars-road-trip': 20,
   'daw-frozen-ever-after': 90,
   'daw-tangled-spin': 45,
+  'dlp-meet-mickey': 50,
+  'dlp-princess-pavilion': 40,
+  'daw-meet-spider-man': 25,
 };
+
+/**
+ * Character meets of the demo day (Ma liste « Rencontres de personnages », 0.35). Demo only:
+ * in live mode the feed lists them, under its own names, and the seed must not double them.
+ * Positions are indicative.
+ */
+const DEMO_MEETS: readonly Attraction[] = [
+  { kind: 'ride', id: 'dlp-meet-mickey', name: 'Meet Mickey Mouse', park: 'dlp', land: 'Fantasyland', lat: 48.8751, lon: 2.7759, durationMin: 5, minHeightCm: 0, singleRider: false, premierAccess: false, intensity: 1 },
+  { kind: 'ride', id: 'dlp-princess-pavilion', name: 'Princess Pavilion', park: 'dlp', land: 'Fantasyland', lat: 48.8747, lon: 2.7772, durationMin: 5, minHeightCm: 0, singleRider: false, premierAccess: false, intensity: 1 },
+  { kind: 'ride', id: 'daw-meet-spider-man', name: 'Meet Spider-Man', park: 'daw', land: 'Marvel Avengers Campus', lat: 48.8665, lon: 2.7808, durationMin: 5, minHeightCm: 0, singleRider: false, premierAccess: false, intensity: 1 },
+];
+
+/** The demo day's places: the seed referential and the demo character meets. */
+export function demoCatalog(): Map<string, Place> {
+  const catalog = seedCatalog();
+  for (const m of DEMO_MEETS) catalog.set(m.id, m);
+  return catalog;
+}
 
 /** Show sessions as park-local "HH:MM". */
 export const SHOW_TIMES: Readonly<Record<string, readonly string[]>> = {
