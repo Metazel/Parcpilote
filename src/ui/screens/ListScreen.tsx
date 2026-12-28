@@ -19,10 +19,10 @@ import { clockOf, dayShort, liveLabel, parkClass, whereLabel, waitBand } from '.
 type ParkFilter = 'all' | ParkId;
 type TypeFilter = 'all' | RideType | 'unknown';
 
-const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string }> = [
-  { value: 'none', label: 'Non' },
-  { value: 'nice', label: 'Si possible' },
-  { value: 'must', label: 'Incontournable' },
+const PRIORITY_OPTIONS: ReadonlyArray<{ value: Priority | 'none'; label: string; mark: string }> = [
+  { value: 'none', label: 'Non', mark: '✕' },
+  { value: 'nice', label: 'Si possible', mark: '☆' },
+  { value: 'must', label: 'Incontournable', mark: '★' },
 ];
 
 function RideItem({ ride }: { ride: Attraction }) {
@@ -45,7 +45,7 @@ function RideItem({ ride }: { ride: Attraction }) {
   const facts = factsOf(ride);
 
   return (
-    <fieldset class="item">
+    <fieldset class={`item item-${current}`}>
       <legend>{ride.name}</legend>
       <div class="item-meta">
         <span class={`wait-pill wait-${band}`}>{liveLabel(live)}</span>
@@ -69,7 +69,7 @@ function RideItem({ ride }: { ride: Attraction }) {
       {forBigs && <p class="hint escape-hint">Hors du plan du groupe : en escapade pendant que le groupe continue (écran Maintenant).</p>}
       {allowed || forBigs ? (
         <>
-        <div class="segmented joined" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
+        <div class="segmented joined prio" role="radiogroup" aria-label={`Priorité pour ${ride.name}`}>
           {PRIORITY_OPTIONS.map((o) => (
             <label key={o.value}>
               <input
@@ -79,7 +79,12 @@ function RideItem({ ride }: { ride: Attraction }) {
                 checked={current === o.value}
                 onChange={() => store.setWish(ride.id, o.value === 'none' ? null : o.value)}
               />
-              <span>{o.label}</span>
+              <span class={`prio-${o.value}`}>
+                <b class="prio-mark" aria-hidden="true">
+                  {o.mark}
+                </b>
+                {o.label}
+              </span>
             </label>
           ))}
         </div>

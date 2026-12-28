@@ -7,7 +7,7 @@ import { sceneOf } from './ParkScenes';
  * (unless the device asks for less motion) and can be replayed at will with « Rejouer ».
  * Scenes are original drawings: no logo, mascot, character or exact ride from the parks.
  */
-export function ParkBanner({ destId, name, place, children }: { destId: string; name: string; place: string; children?: ComponentChildren }) {
+export function ParkBanner({ destId, name, place, compact = false, children }: { destId: string; name: string; place: string; compact?: boolean; children?: ComponentChildren }) {
   const scene = sceneOf(destId);
   const Draw = scene.draw;
   const svg = useRef<SVGSVGElement>(null);
@@ -30,7 +30,7 @@ export function ParkBanner({ destId, name, place, children }: { destId: string; 
   }, [destId]);
 
   return (
-    <div class="park-banner" style={{ '--sky-ink': scene.ink }}>
+    <div class={`park-banner${compact ? ' park-banner-compact' : ''}`} style={{ '--sky-ink': scene.ink }}>
       <svg ref={svg} class="park-scene" viewBox="0 0 320 160" aria-hidden="true" focusable="false" preserveAspectRatio="xMaxYMid slice">
         <Draw />
       </svg>

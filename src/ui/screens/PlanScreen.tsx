@@ -7,6 +7,8 @@ import { ParkSwitchNote, ProgramVisit, SimulationPanel, StartAdvicePanel } from 
 import { useAppState, useStore } from '../context';
 import type { Tab } from '../context';
 import { Glyph } from '../components/Glyph';
+import { DayBoard } from '../components/Plateau';
+import { boardOf } from '../../domain/board';
 import { ShareButton } from '../components/ShareButton';
 import { listLink, planText } from '../sharePlan';
 import { MEAL_MODE_LABEL, QUEUE_LABEL, REASON_LABEL, STEP_LABEL, minutes, parkClass, stepTitle, dayShort } from '../format';
@@ -103,6 +105,7 @@ function TodayPlan({ go }: { go: (tab: Tab) => void }) {
 
   return (
     <div>
+      <DayBoard board={boardOf(persisted.day.log, plan.steps, persisted.wishes)} parks={resort.parks} endAt={plan.steps.length > 0 ? plan.steps.at(-1)!.endAt : null} />
       <dl class="summary">
         <div>
           <dt>Fin prévue</dt>

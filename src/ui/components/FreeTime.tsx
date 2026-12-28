@@ -3,6 +3,28 @@ import { RIDE_TYPES, RIDE_TYPE_SHORT, type RideType } from '../../domain/rideFac
 import { formatHM } from '../../domain/time';
 import { useAppState, useStore } from '../context';
 import { minutes } from '../format';
+import { roll } from '../../domain/board';
+
+/** Pips of a die face (1 to 6) on a 3 × 3 grid, original drawing. */
+const PIPS: Record<number, ReadonlyArray<readonly [number, number]>> = {
+  1: [[1, 1]],
+  2: [[0, 0], [2, 2]],
+  3: [[0, 0], [1, 1], [2, 2]],
+  4: [[0, 0], [2, 0], [0, 2], [2, 2]],
+  5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]],
+  6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
+};
+
+export function Die({ face }: { face: number }) {
+  return (
+    <svg class="die" width="44" height="44" viewBox="0 0 30 30" aria-hidden="true" focusable="false">
+      <rect x="1.5" y="1.5" width="27" height="27" rx="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2" />
+      {(PIPS[face] ?? PIPS[1]!).map(([x, y]) => (
+        <circle key={`${x}${y}`} cx={8 + x * 7} cy={8 + y * 7} r="2.4" fill="var(--ink)" />
+      ))}
+    </svg>
+  );
+}
 
 /** Hours and minutes, the way one says it: « 1 h 40 », « 35 min ». */
 export function duration(min: number): string {
@@ -26,6 +48,7 @@ export function FreeTimePanel() {
   const store = useStore();
   useAppState(); // re-render with the state
   const [filter, setFilter] = useState<Filter>('all');
+  const [rolled, setRolled] = useState<{ id: string; face: number; n: number } | null>(null);
   const free = store.freeTime();
   if (!free) return null;
 
@@ -68,12 +91,44 @@ export function FreeTimePanel() {
               ))}
             </select>
           </div>
+          {shown.length > 1 && (
+            <div class="dice-row">
+              <button
+                class="btn btn-primary btn-small"
+                type="button"
+                onClick={() => {
+                  const pool = shown.slice(0, SHOWN);
+                  const i = roll(pool.length);
+                  const pick = pool[i];
+                  if (pick) setRolled({ id: pick.ride.id, face: (i % 6) + 1, n: (rolled?.n ?? 0) + 1 });
+                }}
+              >
+                {rolled ? 'Relancer le dé' : 'Laisser le dé choisir'}
+              </button>
+              <div class="dice-result" role="status">
+                {(() => {
+                  const pick = rolled ? shown.find((o) => o.ride.id === rolled.id) : undefined;
+                  if (!rolled || !pick) return null;
+                  return (
+                    <>
+                      <span key={rolled.n} class="die-roll">
+                        <Die face={rolled.face} />
+                      </span>
+                      <span>
+                        Le dé a choisi <strong>{pick.ride.name}</strong>
+                      </span>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
           {shown.length === 0 ? (
             <p class="muted">Rien de ce type ne tient dans le temps qui reste.</p>
           ) : (
             <ul class="waits free-list" aria-label="Attractions qui tiennent dans le temps restant">
               {shown.slice(0, SHOWN).map((o) => (
-                <li key={o.ride.id}>
+                <li key={o.ride.id} class={rolled?.id === o.ride.id ? 'free-rolled' : undefined}>
                   <span>
                     <span class="nearby-name">{o.ride.name}</span>
                     <span class="muted num">
