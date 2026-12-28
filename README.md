@@ -1,6 +1,6 @@
 # ParcPilote
 
-Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.33.1 (version de test).
+Assistant de visite de parcs d'attractions : à tout moment, la meilleure prochaine étape pour le groupe, en tenant compte des temps d'attente en direct, de la marche, des spectacles choisis, des repas, du Single Rider, du Premier Access et de la Carte Facilité. Version 0.33.2 (version de test).
 
 | Parc | Données |
 | --- | --- |
@@ -67,6 +67,7 @@ Assistant de visite de parcs d'attractions : à tout moment, la meilleure procha
 
 ## Habillage et accessibilité
 
+- **Plein écran (0.33.2)** : installée sur l'écran d'accueil, l'application s'ouvre en plein écran (sans la barre d'état du téléphone) sur Android ; l'iPhone ne le permet pas et garde sa barre. L'heure reste affichée dans le bandeau du parc ; rien ne passe sous l'encoche de la caméra.
 - **Tout sur un écran (0.33.0)** :
   - **Maintenant** tient sur un téléphone (390 × 844) : bandeau du parc compact, jauge du jour, billet resserré, « Un besoin ? » sur une ligne, puis des tuiles « en un coup d'œil » (coupe-file conseillé, ensuite, météo, groupes, carnet) qui ouvrent leur panneau une à une. L'astuce du geste disparaît une fois le geste utilisé.
   - **Groupe** : chaque section est repliée sur une ligne qui dit ce qui est réglé (« 3 personnes, dont 1 enfant (110 cm) », « Marche : normal, déjeuner sur le pouce vers 12:30 »). Au premier lancement, seuls le parc et « Qui vient » sont ouverts. Un champ à corriger ouvre sa section. Réglages de l'application regroupés. Écran passé d'environ 7 hauteurs d'écran à moins de 1,5.
@@ -146,7 +147,7 @@ Le workflow `.github/workflows/ci.yml` vérifie, construit, teste puis publie l'
 
 | Job | Contenu |
 | --- | --- |
-| `verify` | types, lint, 348 tests unitaires, banc d'essai, `npm audit` |
+| `verify` | types, lint, 349 tests unitaires, banc d'essai, `npm audit` |
 | `build` | PWA (`dist/`) et fichier unique (`dist-single/`) ; artefact Pages sur `main` |
 | `e2e` | 83 scénarios Playwright (dont accessibilité RGAA), captures en artefact ; une suite en échec est rejouée une fois, les instabilités sont signalées en annotation |
 | `deploy` | publication GitHub Pages (push ou lancement manuel sur `main`) |
