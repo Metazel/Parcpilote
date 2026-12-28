@@ -4859,3 +4859,242 @@ details.how > summary {
 .sheet-route {
   font-weight: 750;
 }
+
+/* ---- Ma liste compacte (0.34) : une attraction par ligne, le reste dans « Détails » ---- */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.list-head h1 {
+  margin: 0;
+}
+
+.list-head .btn {
+  min-height: 44px;
+  padding-block: 6px;
+}
+
+.list-count {
+  margin: 6px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.prio-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+}
+
+.prio-legend b {
+  margin-right: 3px;
+  color: var(--ink);
+}
+
+.item.item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px 8px 14px;
+}
+
+/* Floated, the legend is an ordinary flex item (not the fieldset's rendered legend). */
+.item-row > legend {
+  flex: 1 1 10rem;
+  width: auto;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.item-row > .prio,
+.item-row > .item-off {
+  flex: none;
+  margin-left: auto;
+}
+
+.item-row > .item-meta {
+  flex: 1 1 12rem;
+  gap: 4px;
+  margin: 0;
+}
+
+.item-row > :not(legend, .prio, .item-off, .item-meta, .item-more) {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.item-row > .hint {
+  font-size: var(--fs-xs);
+}
+
+.prio.prio-icons {
+  padding: 2px;
+  border-radius: 12px;
+}
+
+.prio.prio-icons span {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 6px;
+}
+
+.prio.prio-icons .prio-mark {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.item-off {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+/* « Détails » : fermé, à droite des étiquettes ; ouvert, sur toute la largeur. */
+.item-more {
+  flex: none;
+  margin-left: auto;
+}
+
+.item-more[open] {
+  flex: 1 1 100%;
+  padding-top: 6px;
+  border-top: 1px dashed var(--rule);
+}
+
+.item-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.item-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.item-more > summary::after {
+  content: '▾';
+  font-size: 0.9em;
+}
+
+.item-more[open] > summary::after {
+  content: '▴';
+}
+
+.item-more > summary:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.item-more > summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.item-more[open] > summary {
+  float: right;
+  margin: -4px 0 0 8px;
+}
+
+.item-more > :not(summary) {
+  margin-block: 6px 0;
+}
+
+.item-show > legend {
+  flex-basis: 100%;
+}
+
+.item-show > .show-choice {
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.item-show > .show-choice span {
+  min-height: 44px;
+  padding: 6px 12px;
+  white-space: nowrap;
+}
+
+.land {
+  margin: 18px 0 8px;
+}
+
+.fold-section.fold-mini {
+  margin-bottom: 8px;
+  padding: 0 14px;
+}
+
+.fold-mini .fold > summary {
+  min-height: 48px;
+  padding-block: 6px;
+}
+
+.fold-mini .fold > summary h2 {
+  font-size: 1.0625rem;
+}
+
+.fold-mini .fold-sum {
+  font-size: var(--fs-xs);
+}
+
+.filters {
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.filter-row .type-filter {
+  flex: 1 1 9rem;
+}
+
+.filter-row .type-filter select {
+  width: 100%;
+}
+
+.filter-row .kids-filter {
+  flex: none;
+  margin: 0;
+}
+
+.item-row .tag,
+.item-row .wait-pill {
+  padding-block: 0;
+  line-height: 1.5;
+}
+
+.item-row .tag {
+  padding-inline: 6px;
+}
+
+.item-show > .item-meta {
+  gap: 2px 10px;
+}

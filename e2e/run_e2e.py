@@ -85,7 +85,7 @@ def meteo_body(now: datetime, rain_from_min: int | None, feels: float = 21.0) ->
 
 UNFOLD_JS = """
 new MutationObserver(() => {
-  for (const d of document.querySelectorAll('details.fold:not([data-e2e])')) { d.dataset.e2e = '1'; d.open = true; }
+  for (const d of document.querySelectorAll('details.fold:not([data-e2e]), details.item-more:not([data-e2e])')) { d.dataset.e2e = '1'; d.open = true; }
 }).observe(document, { childList: true, subtree: true });
 """
 
@@ -94,7 +94,7 @@ def new_page(browser: Browser, *, unfold: bool = True, live_mock: bool = False, 
     ctx = browser.new_context(**{**PHONE, **extra})
     errors: list[str] = []
     # Groupe folds its sections (0.33). Most scenarios fill fields there: each folded section is
-    # opened once as it appears, as a visitor would. The « Groupe en un écran » scenario keeps them folded.
+    # opened once as it appears, as a visitor would. The « Groupe en un écran » and « Ma liste compacte » scenarios keep them folded (Ma liste: « Détails » of each item, 0.34).
     if unfold:
         ctx.add_init_script(UNFOLD_JS)
     # Park weather (Open-Meteo): offline unless a scenario provides an answer.
@@ -1263,6 +1263,36 @@ def run_free_time(browser: Browser) -> None:
         assert not [e for e in errors if "pageerror" in e], errors
 
     folds()
+
+    @scenario("Ma liste compacte : une attraction par ligne, jetons de priorité nommés, « Détails » à la demande (RGAA)")
+    def compact_list():
+        tab(page, "Ma liste")
+        ride = page.get_by_role("group", name="Big Thunder Mountain")
+        prio = ride.get_by_role("radiogroup", name="Priorité pour Big Thunder Mountain")
+        for label in ("Non", "Si possible", "Incontournable"):
+            expect(prio.get_by_role("radio", name=label, exact=True)).to_have_count(1)
+        expect(ride.get_by_label("Nombre de fois dans la journée")).to_be_hidden()
+        heights = page.evaluate("[...document.querySelectorAll('fieldset.item-row:not(.item-show)')].slice(0, 12).map((f) => f.getBoundingClientRect().height)")
+        # About 280 px per ride before 0.34; now a row with the name, the tokens and short tags.
+        assert heights and max(heights) <= 170 and sum(heights) / len(heights) <= 135, f"fiches trop hautes : {heights}"
+        prio.locator("label").nth(2).click()  # the ★ token, where a finger lands
+        expect(prio.get_by_role("radio", name="Incontournable", exact=True)).to_be_checked()
+        expect(page.locator(".list-count")).to_contain_text("dont 1 incontournable")
+        ride.get_by_text("Détails", exact=False).click()
+        times = ride.get_by_label("Nombre de fois dans la journée")
+        expect(times).to_be_visible()
+        expect(ride.locator(".facts-edit > summary")).to_contain_text("Préciser")
+        # A ride too tall for the smallest child: short reason in the row, full reason in « Détails ».
+        tall = page.locator("fieldset.item-row", has=page.locator(".item-off")).first
+        expect(tall.locator(".item-off")).to_contain_text("Dès ")
+        expect(tall.get_by_role("radiogroup")).to_have_count(0)
+        height = page.evaluate("document.documentElement.scrollHeight")
+        assert height <= 9000, f"Ma liste trop longue : {height} px"
+        check_axe(page, "Ma liste compacte")
+        shot(page, "44-liste-compacte")
+        assert not [e for e in errors if "pageerror" in e], errors
+
+    compact_list()
     ctx.close()
 
 
@@ -1403,7 +1433,7 @@ def run_facts(browser: Browser) -> None:
         expect(page.get_by_role("group", name="Peter Pan's Flight")).to_have_count(0)
         page.get_by_label("Type", exact=True).select_option(label="Tous les types")
         peter = page.get_by_role("group", name="Peter Pan's Flight")
-        peter.locator("summary").click()
+        peter.locator(".facts-edit > summary").click()
         peter.get_by_label("Taille minimale (cm)").fill("30")
         peter.get_by_role("button", name="Enregistrer les précisions sur Peter Pan's Flight").click()
         field = peter.get_by_label("Taille minimale (cm)")
@@ -1426,7 +1456,7 @@ def run_facts(browser: Browser) -> None:
         check_axe(page, "avis avec précisions")
         tab(page, "Ma liste")
         peter = page.get_by_role("group", name="Peter Pan's Flight")
-        peter.locator("summary").click()
+        peter.locator(".facts-edit > summary").click()
         peter.get_by_role("button", name="Effacer mes précisions sur Peter Pan's Flight").click()
         expect(peter.get_by_role("radiogroup", name="Priorité pour Peter Pan's Flight")).to_be_visible()
         expect(peter.locator(".item-meta")).not_to_contain_text("Précisé par vous")
